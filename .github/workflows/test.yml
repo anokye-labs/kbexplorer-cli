@@ -45,5 +45,6 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run typecheck
-      - run: npm run coverage
+      # Build first: four test files spawn bin/cli.js, which imports dist/cli.js.
       - run: npm run build
+      - run: npm run coverage
