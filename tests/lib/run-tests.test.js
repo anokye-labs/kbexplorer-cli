@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { collectTestFiles } from '../../scripts/run-tests.js';
@@ -30,4 +31,10 @@ test('collectTestFiles returns a stably sorted list', () => {
   const files = collectTestFiles(TESTS_DIR);
   const sorted = [...files].sort();
   assert.deepEqual(files, sorted);
+});
+
+test('the runner does not force-exit node --test', () => {
+  // --test-force-exit drops tests that are still in flight and still exits 0.
+  const source = readFileSync(join(ROOT, 'scripts', 'run-tests.js'), 'utf8');
+  assert.ok(!source.includes("'--test-force-exit'"), 'run-tests.js must not pass --test-force-exit');
 });
