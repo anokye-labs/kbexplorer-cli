@@ -43,6 +43,8 @@ jobs:
         with:
           node-version: 22
       - run: npm ci
+      - run: npm run lint
       - run: npm run typecheck
+      # Build first: four test files spawn bin/cli.js, which imports dist/cli.js.
       - run: npm run build
-      - run: npm test
+      - run: npm run coverage

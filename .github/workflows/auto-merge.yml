@@ -20,10 +20,10 @@ on:
       - pr-title
       - test
     types: [completed]
-  # Backstop sweep catches PRs whose gating settled between events
+  # Hourly backstop sweep catches PRs whose gating settled between events
   # (late thread resolution, races, manual updates).
   schedule:
-    - cron: '*/5 * * * *'
+    - cron: '17 * * * *'
   workflow_dispatch:
 
 permissions:
