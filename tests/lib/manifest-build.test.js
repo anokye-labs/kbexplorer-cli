@@ -79,7 +79,7 @@ describe('buildRepoManifest remote wiring', () => {
       assert.equal(captured[0][2], undefined);
 
       await withApiEnv({
-        KBEXPLORER_GH_API_BASE: 'http://localhost:3456',
+        KBEXPLORER_GH_API_BASE: 'http://localhost:3456/',
         GITHUB_TOKEN: 'github-token',
         GH_TOKEN: 'github-fallback',
       }, () => buildRepoManifest('/tmp', { repo: 'octo/demo' }));
@@ -100,6 +100,27 @@ describe('buildRepoManifest remote wiring', () => {
         GITHUB_TOKEN: 'github-token',
       }, () => buildRepoManifest('/tmp', { repo: 'octo/demo' }));
       assert.deepStrictEqual(captured[3][2], { VITE_GH_API_BASE: 'not a URL' });
+
+      await withApiEnv({
+        KBX_GH_API_BASE: '',
+        KBEXPLORER_GH_API_BASE: 'http://localhost:3456',
+      }, () => buildRepoManifest('/tmp', { repo: 'octo/demo' }));
+      assert.deepStrictEqual(captured[4][2], { VITE_GH_API_BASE: 'http://localhost:3456' });
+
+      await withApiEnv({
+        KBX_GH_API_BASE: 'https://api.github.com/',
+        KBX_GH_TOKEN: 'explicit-token',
+        GITHUB_TOKEN: 'github-token',
+      }, () => buildRepoManifest('/tmp', { repo: 'octo/demo' }));
+      assert.deepStrictEqual(captured[5][2], {
+        VITE_GH_API_BASE: 'https://api.github.com',
+        GITHUB_TOKEN: 'explicit-token',
+      });
+
+      await withApiEnv({
+        GH_TOKEN: 'github-fallback',
+      }, () => buildRepoManifest('/tmp', { repo: 'octo/demo' }));
+      assert.deepStrictEqual(captured[6][2], { GITHUB_TOKEN: 'github-fallback' });
     } finally {
       manifestBuildDeps.buildManifest = originalDeps.buildManifest;
       manifestBuildDeps.GitHubApiSource = originalDeps.GitHubApiSource;

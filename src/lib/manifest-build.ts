@@ -76,7 +76,8 @@ export interface BuildRepoManifestOptions {
 }
 
 function githubApiEnv(): Record<string, string> | undefined {
-  const apiBase = process.env.KBX_GH_API_BASE ?? process.env.KBEXPLORER_GH_API_BASE;
+  const configuredApiBase = process.env.KBX_GH_API_BASE || process.env.KBEXPLORER_GH_API_BASE;
+  const apiBase = configuredApiBase?.replace(/\/+$/, '');
   const isDefaultApi = !apiBase || (() => {
     try {
       return new URL(apiBase).origin === 'https://api.github.com';
@@ -84,9 +85,9 @@ function githubApiEnv(): Record<string, string> | undefined {
       return false;
     }
   })();
-  const token = isDefaultApi
+  const token = process.env.KBX_GH_TOKEN || (isDefaultApi
     ? process.env.GITHUB_TOKEN ?? process.env.GH_TOKEN
-    : process.env.KBX_GH_TOKEN;
+    : undefined);
   const env = {
     ...(apiBase ? { VITE_GH_API_BASE: apiBase } : {}),
     ...(token ? { GITHUB_TOKEN: token } : {}),
