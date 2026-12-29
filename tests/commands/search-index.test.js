@@ -60,6 +60,37 @@ function runSearch(dir, ...args) {
 }
 
 describe('search project configuration', () => {
+  it('builds and queries lexical artifacts without embeddings', () => withProject((dir) => {
+    writeFileSync(join(dir, '.kbx.json'), JSON.stringify({
+      search: { embedding: { provider: 'lexical' }, artifacts: { dir: 'indexes' } },
+    }));
+    const build = runIndex(dir);
+    assert.equal(build.status, 0, build.stderr);
+    const search = runSearch(dir, 'searchable', '--json');
+    assert.equal(search.status, 0, search.stderr);
+    const results = JSON.parse(search.stdout).results;
+    assert.equal(results[0].nodeId, 'page');
+    assert.ok(results[0].score > 0);
+    assert.deepEqual(JSON.parse(runSearch(dir, 'absentword', '--json').stdout).results, []);
+    assert.match(runSearch(dir, 'searchable', '--format', 'table').stdout, /BM25/);
+    const overridden = runSearch(dir, 'searchable', '--provider', 'lexical', '--json', '--cluster', 'x');
+    assert.equal(JSON.parse(overridden.stdout).results[0].nodeId, 'page');
+    assert.deepEqual(JSON.parse(runSearch(dir, 'searchable', '--json', '--cluster', 'other').stdout).results, []);
+    const mismatch = runSearch(dir, 'searchable', '--provider', 'openai');
+    assert.equal(mismatch.status, 1);
+    assert.match(mismatch.stderr, /do not match the selected provider/);
+
+    rmSync(join(dir, 'indexes', 'lexical-index.json'));
+    const missing = runSearch(dir, 'searchable', '--json');
+    assert.equal(missing.status, 1);
+    assert.match(missing.stderr, /lexical.*index/i);
+    assert.match(missing.stderr, /search-index --provider lexical/);
+    writeFileSync(join(dir, 'indexes', 'lexical-index.json'), '{');
+    const malformed = runSearch(dir, 'searchable');
+    assert.equal(malformed.status, 1);
+    assert.match(malformed.stderr, /lexical.*unreadable/i);
+  }));
+
   it('queries configured artifacts and respects provider overrides in process', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'kbx-search-query-'));
     const cwd = process.cwd();
@@ -230,7 +261,7 @@ describe('search-index project configuration', () => {
     }));
     const plan = runIndex(dir, '--dry-run');
     assert.equal(plan.status, 0, plan.stderr);
-    assert.match(plan.stdout, /Artifact dir:\s+indexes\/configured\//);
+    assert.match(plan.stdout, /Artifact dir:\s+indexes[\\/]configured[\\/]/);
     assert.match(plan.stdout, /Provider:\s+test-provider/);
     assert.match(plan.stdout, /Model:\s+configured-model/);
     assert.equal(existsSync(join(dir, 'indexes')), false);
@@ -310,6 +341,90 @@ describe('search-index project configuration', () => {
     const staleJson = runIndex(dir, '--check', '--json');
     assert.equal(staleJson.status, 1);
     assert.equal(JSON.parse(staleJson.stdout).fresh, false);
+  }));
+
+  it('builds and repairs lexical artifacts and detects lexical index drift', () => withProject((dir) => {
+    writeFileSync(join(dir, '.kbx.json'), JSON.stringify({
+      search: { embedding: { provider: 'lexical' }, artifacts: { dir: 'indexes' } },
+    }));
+    const artifactDir = join(dir, 'indexes');
+    const lexicalIndexPath = join(artifactDir, 'lexical-index.json');
+    const build = runIndex(dir);
+    assert.equal(build.status, 0, build.stderr);
+    assert.ok(existsSync(lexicalIndexPath));
+    const meta = JSON.parse(readFileSync(join(artifactDir, 'index-meta.json'), 'utf8'));
+    assert.equal(meta.providerType, 'lexical');
+    assert.equal(meta.model, 'lexical-bm25');
+
+    const fresh = runIndex(dir, '--check', '--json');
+    assert.equal(fresh.status, 0, fresh.stderr);
+    assert.equal(JSON.parse(fresh.stdout).lexicalIndexMatch, true);
+
+    const staleIndex = JSON.parse(readFileSync(lexicalIndexPath, 'utf8'));
+    staleIndex.postings = {};
+    writeFileSync(lexicalIndexPath, JSON.stringify(staleIndex));
+    const stale = runIndex(dir, '--check', '--json');
+    assert.equal(stale.status, 1);
+    assert.equal(JSON.parse(stale.stdout).lexicalIndexMatch, false);
+
+    const repaired = runIndex(dir);
+    assert.equal(repaired.status, 0, repaired.stderr);
+    assert.ok(existsSync(lexicalIndexPath));
+    assert.equal(JSON.parse(runIndex(dir, '--check', '--json').stdout).fresh, true);
+
+    rmSync(lexicalIndexPath);
+    const missing = runIndex(dir, '--check', '--json');
+    assert.equal(missing.status, 1);
+    assert.equal(JSON.parse(missing.stdout).lexicalIndexMatch, false);
+    const rebuilt = runIndex(dir);
+    assert.equal(rebuilt.status, 0, rebuilt.stderr);
+    assert.ok(existsSync(lexicalIndexPath));
+    assert.equal(JSON.parse(runIndex(dir, '--check', '--json').stdout).fresh, true);
+  }));
+
+  it('recommends a lexical rebuild for an index created with a provider override', () => withProject((dir) => {
+    const build = runIndex(dir, '--provider', 'lexical');
+    assert.equal(build.status, 0, build.stderr);
+    rmSync(join(dir, '.search', 'lexical-index.json'));
+    const check = runIndex(dir, '--check', '--provider', 'lexical');
+    assert.equal(check.status, 1);
+    assert.match(check.stderr, /Run `kbx search-index --provider lexical` to update/);
+    writeFileSync(join(dir, '.kbx.json'), JSON.stringify({ search: { embedding: { provider: 'openai' } } }));
+    const switched = runIndex(dir, '--check');
+    assert.equal(switched.status, 1);
+    assert.match(switched.stderr, /Run `kbx search-index` to update/);
+    rmSync(join(dir, '.kbx.json'));
+    const rebuild = runIndex(dir, '--provider', 'lexical');
+    assert.equal(rebuild.status, 0, rebuild.stderr);
+    assert.equal(runIndex(dir, '--check', '--provider', 'lexical').status, 0);
+  }));
+
+  it('detects provider and artifact type mismatches in check mode', () => withProject((dir) => {
+    assert.equal(runIndex(dir, '--provider', 'lexical').status, 0);
+    const mismatch = runIndex(dir, '--check', '--provider', 'openai');
+    assert.equal(mismatch.status, 1);
+    assert.match(mismatch.stderr, /provider.*artifact|artifact.*provider/i);
+    assert.match(mismatch.stderr, /kbx search-index --provider openai/);
+    const mismatchJson = runIndex(dir, '--check', '--provider', 'openai', '--json');
+    assert.equal(mismatchJson.status, 1);
+    assert.equal(JSON.parse(mismatchJson.stdout).fresh, false);
+    assert.equal(JSON.parse(mismatchJson.stdout).providerMatch, false);
+    assert.equal(runIndex(dir, '--check', '--provider', 'lexical').status, 0);
+
+    assert.equal(runIndex(dir, '--provider', 'test-provider').status, 0);
+    const reverse = runIndex(dir, '--check', '--provider', 'lexical', '--json');
+    assert.equal(reverse.status, 1);
+    assert.equal(JSON.parse(reverse.stdout).fresh, false);
+    assert.equal(runIndex(dir, '--check', '--provider', 'test-provider').status, 0);
+  }));
+
+  it('rebuilds a lexical index when core metadata is corrupt', () => withProject((dir) => {
+    writeFileSync(join(dir, '.kbx.json'), JSON.stringify({ search: { embedding: { provider: 'lexical' } } }));
+    assert.equal(runIndex(dir).status, 0);
+    writeFileSync(join(dir, '.search', 'index-meta.json'), '{');
+    const rebuild = runIndex(dir, '--provider', 'lexical');
+    assert.equal(rebuild.status, 0, rebuild.stderr);
+    assert.equal(runIndex(dir, '--check').status, 0);
   }));
 });
 

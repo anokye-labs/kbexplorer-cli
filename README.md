@@ -26,7 +26,7 @@ npm install -D @anokye-labs/kbx
 | `kbx generate` | Run content generation pipeline (architect → transform → writer) |
 | `kbx derive <source...>` | Extract JSON-LD entities from unstructured sources (.docx/.md/.txt) via Copilot |
 | `kbx scaffold <slug> --cluster <id>` | Create a single new content page with valid frontmatter |
-| `kbx search-index` | Build or check semantic search artifacts |
+| `kbx search-index` | Build or check search artifacts |
 | `kbx audit` | Schema/structural validation (duplicate ids, broken parents, cycles) — CI-grade |
 | `kbx affected <git-ref>` | Map a git diff to impacted content nodes via citations |
 | `kbx links` | Graph health report (orphans, weak clusters, coverage gaps) |
@@ -61,12 +61,22 @@ supported):
 Run `kbx search-index` to build artifacts, `kbx search-index --dry-run` to
 preview, or `kbx search-index --check` to check for drift without API calls.
 The `--provider`, `--model`, and `--dir` flags override these settings.
+Use `--provider lexical` to build a local BM25 index without embedding API calls.
+Use the same provider when querying it, for example
+`kbx search "audit" --provider lexical`. BM25 scores are not percentages;
+`--min-score` uses the raw BM25 score for lexical queries.
 `kbx search` uses the configured artifact directory and provider too; its
 `--dir` and `--provider` flags override them. The query model defaults to the
 indexed artifact's model and can be overridden with `--model`.
 Run `kbx search "audit" --limit 5 --cluster infra` for ranked results. Use
 `--format table` for a table, `--format json` (or `--json`) for JSON, or
 `--format minimal` for one node ID per line. `--json` overrides `--format`.
+
+`kbx doctor` reports search configuration, artifact freshness, and embedding
+provider readiness. The provider check generates a small test embedding and may
+incur an API charge. To check a running search service, optionally set
+`search.service.url` to its base URL; doctor checks its `/health` endpoint.
+Use `kbx doctor --offline` to skip provider and service connectivity checks.
 
 ### Non-interactive setup (CI / scripted / no TTY)
 
@@ -485,7 +495,7 @@ Practical consequences:
 
 ## Doctor
 
-`kbx doctor` is the first thing to run when regeneration fails on a teammate's machine. It diagnoses the full local setup across several sections (Runtime, MCP, Template, Adoption readiness, Plugin, Sources, Environment):
+`kbx doctor` is the first thing to run when regeneration fails on a teammate's machine. It diagnoses the full local setup across several sections (Runtime, MCP, Template, Adoption readiness, Plugin, Sources, Search, Environment):
 
 ```
 Runtime
@@ -526,7 +536,7 @@ Environment
 kbx doctor                 # full diagnosis
 kbx doctor --runtime claude  # diagnose a specific adapter
 kbx doctor --json          # machine-readable output for scripts
-kbx doctor --offline       # skip the latest-tag network check
+kbx doctor --offline       # skip network-dependent checks
 ```
 
 **Exit codes:** `0` when all checks pass or produce warnings; `1` when any check fails. Suitable as a CI gate (`kbx doctor --offline || exit 1`).
