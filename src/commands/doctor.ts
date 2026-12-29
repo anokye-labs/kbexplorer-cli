@@ -12,6 +12,7 @@ import { checkMcp } from '../lib/doctor/mcp.ts';
 import { checkTemplate } from '../lib/doctor/template.ts';
 import { checkAdoption } from '../lib/doctor/adoption.ts';
 import { checkEnvironment } from '../lib/doctor/env.ts';
+import { checkSearch } from '../lib/doctor/search.ts';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -162,14 +163,14 @@ export default async function doctor(args: string[] = [], {
 
   if (opts.help) {
     console.log(`
-  kbx doctor — diagnose local runtime, MCP, template setup, and adoption readiness
+  kbx doctor — diagnose local runtime, MCP, template, search, and adoption readiness
 
   Usage: kbx doctor [options]
 
   Options:
     --runtime <name>   Check a specific adapter ("copilot" | "claude" | "custom")
     --json             Emit machine-readable JSON instead of human output
-    --offline          Skip network-dependent checks (latest tag lookup)
+    --offline          Skip network-dependent checks
     --help, -h         Show this help message
 
   Exit code:
@@ -217,6 +218,7 @@ export default async function doctor(args: string[] = [], {
   const pluginChecks = checkPlugin({ cwd });
   const sourcesChecks = checkSources({ cwd });
   const envChecks = checkEnvironment({ cwd, env, spawnSync: spawnSyncImpl });
+  const searchChecks = await checkSearch({ cwd, env, offline });
 
   const sections: DoctorSection[] = [
     { name: 'Runtime', checks: runtimeChecks },
@@ -225,6 +227,7 @@ export default async function doctor(args: string[] = [], {
     { name: 'Adoption readiness', checks: adoptionChecks },
     { name: 'Plugin', checks: pluginChecks },
     { name: 'Sources', checks: sourcesChecks },
+    { name: 'Search', checks: searchChecks },
     { name: 'Environment', checks: envChecks },
   ];
 

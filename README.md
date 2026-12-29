@@ -62,6 +62,12 @@ The `--provider`, `--model`, and `--dir` flags override these settings.
 `--dir` and `--provider` flags override them. The query model defaults to the
 indexed artifact's model and can be overridden with `--model`.
 
+`kbx doctor` reports search configuration, artifact freshness, and embedding
+provider readiness. The provider check generates a small test embedding and may
+incur an API charge. To check a running search service, optionally set
+`search.service.url` to its base URL; doctor checks its `/health` endpoint.
+Use `kbx doctor --offline` to skip provider and service connectivity checks.
+
 ### Non-interactive setup (CI / scripted / no TTY)
 
 The wizard needs a terminal. In CI or any non-interactive shell, pass `--yes`
@@ -470,7 +476,7 @@ Practical consequences:
 
 ## Doctor
 
-`kbx doctor` is the first thing to run when regeneration fails on a teammate's machine. It diagnoses the full local setup across several sections (Runtime, MCP, Template, Adoption readiness, Plugin, Sources, Environment):
+`kbx doctor` is the first thing to run when regeneration fails on a teammate's machine. It diagnoses the full local setup across several sections (Runtime, MCP, Template, Adoption readiness, Plugin, Sources, Search, Environment):
 
 ```
 Runtime
@@ -511,7 +517,7 @@ Environment
 kbx doctor                 # full diagnosis
 kbx doctor --runtime claude  # diagnose a specific adapter
 kbx doctor --json          # machine-readable output for scripts
-kbx doctor --offline       # skip the latest-tag network check
+kbx doctor --offline       # skip network-dependent checks
 ```
 
 **Exit codes:** `0` when all checks pass or produce warnings; `1` when any check fails. Suitable as a CI gate (`kbx doctor --offline || exit 1`).
