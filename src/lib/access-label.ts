@@ -55,11 +55,26 @@ const isPlainMap = (value: unknown): value is Record<string, unknown> => {
   return prototype === Object.prototype || prototype === null;
 };
 
+const hasCycle = (value: unknown, ancestors = new Set<object>(), visited = new Set<object>()): boolean => {
+  if (value === null || typeof value !== 'object') return false;
+  if (ancestors.has(value)) return true;
+  if (visited.has(value)) return false;
+  ancestors.add(value);
+  const cyclic = Object.values(value).some((entry) => hasCycle(entry, ancestors, visited));
+  ancestors.delete(value);
+  visited.add(value);
+  return cyclic;
+};
+
 /** Nothing was written: absent, blank, or a list or map with only blank values. */
-const isBlank = (value: unknown): boolean => {
+const isBlank = (value: unknown, visited = new Map<object, boolean>()): boolean => {
   if (value === undefined || value === null) return true;
   if (typeof value === 'string') return value.trim() === '';
-  return (Array.isArray(value) || isPlainMap(value)) && Object.values(value).every(isBlank);
+  if (!Array.isArray(value) && !isPlainMap(value)) return false;
+  if (visited.has(value)) return visited.get(value) ?? false;
+  const blank = Object.values(value).every((entry) => isBlank(entry, visited));
+  visited.set(value, blank);
+  return blank;
 };
 
 const inheritedTokens = new Set(Object.getOwnPropertyNames(Object.prototype).map((key) => key.toLowerCase()));
@@ -73,6 +88,14 @@ const inheritedTokens = new Set(Object.getOwnPropertyNames(Object.prototype).map
  * policy tokens; fail closed on either case (kbexplorer-core#101).
  */
 export const normalizeAccessLabel = (raw: unknown): KBAccessLabel | undefined => {
+  if (hasCycle(raw)) {
+    const label = coerceAccessLabel(raw) ?? {};
+    if (label.sourcePolicyRef && hasCycle(label.sourcePolicyRef)) delete label.sourcePolicyRef;
+    if (label.visibility !== undefined) {
+      label.visibility = canonicalizeBuiltinToken(label.visibility, VISIBILITY_RANK) as AccessVisibility;
+    }
+    return { ...label, classification: ACCESS_TOP_CLASSIFICATION };
+  }
   if (isBlank(raw)) return undefined;
   const label = { ...(coerceAccessLabel(raw) ?? { classification: ACCESS_TOP_CLASSIFICATION }) };
   if (label.classification !== undefined) {

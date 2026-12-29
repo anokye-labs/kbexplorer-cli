@@ -11,6 +11,33 @@ import {
 } from '../../src/lib/access-label.ts';
 
 describe('normalizeAccessLabel', () => {
+  it('fails closed on cyclic access labels without rejecting shared acyclic values', () => {
+    const cycle = {};
+    cycle.self = cycle;
+    const list = [];
+    list.push(list);
+    for (const raw of [cycle, { classification: cycle }, { labels: list },
+      { classification: 'public', sourcePolicyRef: { href: 'policy', nested: cycle } }]) {
+      const label = normalizeAccessLabel(raw);
+      assert.equal(label.classification, 'unknown');
+      assert.equal(isExcludedByDefault(label), true);
+      assert.equal(mergeAccessLabels([raw]).classification, 'unknown');
+    }
+    const shared = { note: 'x' };
+    assert.deepEqual(normalizeAccessLabel({ classification: 'public', extra: [shared, shared] }), {
+      classification: 'public',
+    });
+    const raw = { classification: 'public', visibility: 'PRIVATE', labels: ['pii'], sourcePolicyRef: cycle };
+    const normalized = normalizeAccessLabel(raw);
+    assert.deepEqual(normalized, { classification: 'unknown', visibility: 'private', labels: ['pii'] });
+    assert.equal(isExcludedByDefault(normalized, { excludedClassifications: [] }), true);
+    assert.deepEqual(mergeAccessLabels([raw]), normalized);
+
+    let sharedBlank = {};
+    for (let i = 0; i < 30; i++) sharedBlank = { left: sharedBlank, right: sharedBlank };
+    assert.equal(normalizeAccessLabel(sharedBlank), undefined);
+  });
+
   it('returns undefined when nothing was written', () => {
     for (const v of [undefined, null, '', ' ', [], {}, { labels: [] }, { classification: '  ' }]) {
       assert.equal(normalizeAccessLabel(v), undefined);
