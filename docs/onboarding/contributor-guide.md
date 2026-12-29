@@ -1,4 +1,8 @@
-# Contributor Guide — kbexplorer-cli
+# Contributor Guide
+
+> **Architecture note:** Some implementation examples in this guide predate
+> the TypeScript and package split. For the current dispatcher, dependency
+> boundaries, and source paths, see [system internals](../system-internals.md). — kbexplorer-cli
 
 **Audience:** engineers who work on the kbx **CLI codebase** — whether you're landing
 your first PR or making deep architectural changes. Assumes you're comfortable with JavaScript
