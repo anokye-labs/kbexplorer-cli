@@ -150,6 +150,43 @@ describe('buildRepoManifest remote wiring', () => {
     }
   });
 
+  it('rejects slash-only API bases before constructing a GitHub source', async () => {
+    const originalSource = manifestBuildDeps.GitHubApiSource;
+    let sourceCalls = 0;
+    manifestBuildDeps.GitHubApiSource = class GitHubApiSource {
+      constructor() {
+        sourceCalls++;
+        throw new Error('GitHub source must not be constructed');
+      }
+    };
+
+    try {
+      for (const values of [
+        { KBX_GH_API_BASE: '/' },
+        { KBX_GH_API_BASE: '///', KBEXPLORER_GH_API_BASE: 'http://localhost:3456' },
+        { KBEXPLORER_GH_API_BASE: '///' },
+        { KBX_GH_API_BASE: '', KBEXPLORER_GH_API_BASE: '/' },
+      ]) {
+        await withApiEnv({
+          ...values,
+          KBX_GH_TOKEN: 'explicit-token',
+          GITHUB_TOKEN: 'github-token',
+          GH_TOKEN: 'github-fallback',
+        }, async () => {
+          for (const mode of ['repo', 'augment']) {
+            await assert.rejects(
+              buildRepoManifest('/tmp', { [mode]: 'octo/demo' }),
+              /GitHub API base must not consist only of slashes/,
+            );
+          }
+        });
+      }
+      assert.equal(sourceCalls, 0);
+    } finally {
+      manifestBuildDeps.GitHubApiSource = originalSource;
+    }
+  });
+
   it('wires hybrid augmentFrom with the requested branch', async () => {
     const githubCalls = [];
     const originalDeps = {

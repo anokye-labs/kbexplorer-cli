@@ -78,6 +78,9 @@ export interface BuildRepoManifestOptions {
 function githubApiEnv(): Record<string, string> | undefined {
   const configuredApiBase = process.env.KBX_GH_API_BASE || process.env.KBEXPLORER_GH_API_BASE;
   const apiBase = configuredApiBase?.replace(/\/+$/, '');
+  if (configuredApiBase && !apiBase) {
+    throw new Error('GitHub API base must not consist only of slashes');
+  }
   const isDefaultApi = !apiBase || (() => {
     try {
       return new URL(apiBase).origin === 'https://api.github.com';

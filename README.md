@@ -300,6 +300,9 @@ For `kbx manifest --repo` and `--augment`, `KBX_GH_API_BASE` (or the
 alternate hosts, only the explicitly configured `KBX_GH_TOKEN` is forwarded;
 `GITHUB_TOKEN` and `GH_TOKEN` are retained for the default `api.github.com`
 host and are not sent to custom API bases.
+Empty base values are treated as unset, and trailing slashes are removed.
+A selected base consisting only of slashes is rejected before any GitHub
+request rather than falling back to the default host or the compatibility alias.
 
 ### Repo-local config
 
