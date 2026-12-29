@@ -91,9 +91,10 @@ describe('doctor search readiness', () => {
   }));
 
   it('checks an optional service health endpoint and handles failures', async () => withProject(async (cwd) => {
+    let healthy = true;
     const server = createServer((req, res) => {
       res.writeHead(req.url === '/health' ? 200 : 404);
-      res.end();
+      res.end(JSON.stringify({ status: healthy ? 'ok' : 'error' }));
     });
     await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
     const port = server.address().port;
@@ -101,6 +102,9 @@ describe('doctor search readiness', () => {
       config(cwd, { embedding: { provider: 'lexical' }, service: { url: `http://127.0.0.1:${port}` } });
       let checks = await checkSearch({ cwd, env: {}, offline: false });
       assert.equal(status(checks, 'search.service'), 'pass');
+      healthy = false;
+      checks = await checkSearch({ cwd, env: {}, offline: false });
+      assert.equal(status(checks, 'search.service'), 'warn');
       checks = await checkSearch({ cwd, env: {}, offline: true });
       assert.match(checks.find((c) => c.id === 'search.service').message, /offline/i);
     } finally {

@@ -92,6 +92,8 @@ export async function checkSearch({ cwd, env, offline }: {
           signal: AbortSignal.timeout(TIMEOUT_MS), redirect: 'error',
         });
         if (!response.ok) throw new Error('Unhealthy service');
+        const health: unknown = await response.json();
+        if (!health || typeof health !== 'object' || !('status' in health) || health.status !== 'ok') throw new Error('Unhealthy service');
         checks.push({ id: 'search.service', status: 'pass', message: 'Search service is reachable.' });
       } catch {
         checks.push({ id: 'search.service', status: 'warn', message: 'Search service is unavailable; check its URL and status.' });
