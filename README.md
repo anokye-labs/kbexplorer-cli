@@ -2,6 +2,9 @@
 
 CLI tool for the [kbexplorer-template](https://github.com/anokye-labs/kbexplorer-template) interactive knowledge base — turn any GitHub repository into a navigable knowledge graph.
 
+For package boundaries, graph and manifest flows, search, providers, and
+rendering internals, see the [system internals guide](docs/system-internals.md).
+
 ## Install
 
 ```bash
@@ -104,7 +107,7 @@ npx kbx dev             # build the manifest, start Vite at :5173
 
 Open <http://localhost:5173>. You should see a graph of 27 nodes covering
 the CLI router, every command, the lib/ heart, the agents, the skill,
-install modes, the zero-dependency design, and the **derivation & contract**
+install modes, and the **derivation & contract**
 subsystem (the `derive` command, the programmatic-mode runtime, and the engine
 node-type contract).
 
