@@ -164,6 +164,16 @@ describe('mintReferenceEdges — resolution edge cases', () => {
 });
 
 describe('mintReferenceEdges — dedupe + provenance merge', () => {
+  it('suppresses a linked reference matching a separator-normalized existing type', () => {
+    const a = node('a', { linkedRefs: [ref('b', { role: 'derived_from' })] });
+    const b = node('b');
+    const pre = { from: 'a', to: 'b', type: 'derived_from', source: 'frontmatter' };
+    const { graph, minted, stats } = mintReferenceEdges({ nodes: [a, b], edges: [pre] });
+    assert.equal(minted.length, 0);
+    assert.equal(stats.deduped, 1);
+    assert.deepEqual(graph.edges, [pre]);
+  });
+
   it('collapses two linkedRefs to the same target/relation into one edge, merging provenance', () => {
     const a = node('a', {
       sourceId: 'docs',

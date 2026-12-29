@@ -51,16 +51,31 @@ const isBlank = (value: unknown): boolean => {
   return typeof value === 'object' && Object.values(value).every(isBlank);
 };
 
+const inheritedTokens = new Set(Object.getOwnPropertyNames(Object.prototype).map((key) => key.toLowerCase()));
+
 /**
  * Read a label, failing closed: `undefined` only when nothing was written, and
  * `unknown` (withheld by default) when something was but can't be read. A bare
  * string is a classification.
  *
- * Core 0.6.0 returns `undefined` for both; the fallback covers a wholly
- * unreadable label whichever core is installed (kbexplorer-core#101).
+ * Core 0.6.0 can drop unreadable fields or recognize inherited properties as
+ * policy tokens; fail closed on either case (kbexplorer-core#101).
  */
-export const normalizeAccessLabel = (raw: unknown): KBAccessLabel | undefined =>
-  isBlank(raw) ? undefined : (coerceAccessLabel(raw) ?? { classification: ACCESS_TOP_CLASSIFICATION });
+export const normalizeAccessLabel = (raw: unknown): KBAccessLabel | undefined => {
+  if (isBlank(raw)) return undefined;
+  const label = coerceAccessLabel(raw) ?? { classification: ACCESS_TOP_CLASSIFICATION };
+  const malformed = typeof raw === 'object' && raw !== null &&
+    ['classification', 'visibility'].some((key) => {
+      const value = (raw as Record<string, unknown>)[key];
+      return !isBlank(value) && typeof value !== 'string';
+    });
+  if (malformed || [label.classification, label.visibility].some(
+    (token) => token !== undefined && inheritedTokens.has(token.trim().toLowerCase()),
+  )) {
+    return { ...label, classification: ACCESS_TOP_CLASSIFICATION };
+  }
+  return label;
+};
 
 export const inheritAccess = (
   own: unknown,

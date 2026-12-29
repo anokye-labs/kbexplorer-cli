@@ -235,9 +235,12 @@ function ldProperties(data: Record<string, unknown>): Record<string, Scalar> {
   return out;
 }
 
-/** Fold case, accents, spacing and punctuation, which don't tell two names apart. */
+/** Fold case, accents, spacing and punctuation, preserving script marks and symbols. */
 const foldName = (name: unknown): string =>
-  String(name).normalize('NFKD').replace(/[^\p{L}\p{N}]+/gu, '').toLowerCase();
+  String(name).normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^\p{L}\p{N}\p{M}\p{S}]+/gu, '')
+    .toLowerCase();
 
 /**
  * Normalize an extraction intermediate into nodes/edges/graph.

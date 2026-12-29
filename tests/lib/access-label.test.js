@@ -41,6 +41,34 @@ describe('normalizeAccessLabel', () => {
     );
   });
 
+  it('withholds partially readable labels with malformed nonblank policy fields', () => {
+    for (const raw of [
+      { classification: ['restricted'], visibility: 'public' },
+      { classification: 42, labels: ['pii'] },
+      { classification: 'public', visibility: ['private'] },
+      { visibility: true, sourcePolicyRef: { id: 'p1' } },
+    ]) {
+      const label = normalizeAccessLabel(raw);
+      assert.equal(label.classification, 'unknown');
+      assert.equal(isExcludedByDefault(label), true);
+    }
+    assert.deepEqual(
+      normalizeAccessLabel({ classification: [], visibility: 'public' }),
+      { visibility: 'public' }
+    );
+  });
+
+  it('withholds inherited-property tokens without discarding readable fields', () => {
+    for (const token of ['constructor', 'toString', '__proto__', 'HASOWNPROPERTY']) {
+      for (const raw of [token, { classification: token, labels: ['pii'] }, { visibility: token }]) {
+        const label = normalizeAccessLabel(raw);
+        assert.equal(label.classification, 'unknown');
+        assert.equal(isExcludedByDefault(label), true);
+      }
+    }
+    assert.deepEqual(normalizeAccessLabel('bespoke'), { classification: 'bespoke' });
+  });
+
   it('preserves a non-empty sourcePolicyRef verbatim and drops an empty one', () => {
     const ref = { scheme: 'policy', id: 'p1' };
     assert.deepEqual(normalizeAccessLabel({ sourcePolicyRef: ref }), { sourcePolicyRef: ref });

@@ -212,6 +212,24 @@ describe('normalizeExtraction: entities that share an id (#345)', () => {
     assert.ok(nodes.length === 3 || warnings.length === 1);
   });
 
+  it('preserves Indic marks when they distinguish names', () => {
+    const { warnings } = merge([
+      { type: 'person', name: 'राम' },
+      { type: 'person', name: 'रमा' },
+    ]);
+    assert.equal(warnings.length, 1);
+    assert.ok(warnings[0].includes('"राम", "रमा"'));
+  });
+
+  it('distinguishes symbol-only names', () => {
+    const { warnings } = merge([
+      { type: 'project', name: '🚀' },
+      { type: 'project', name: '🔥' },
+    ]);
+    assert.equal(warnings.length, 1);
+    assert.ok(warnings[0].includes('"🚀", "🔥"'));
+  });
+
   it('stays quiet when the entities are the same', () => {
     const { warnings } = merge([
       { type: 'team', name: 'Platform Team' },

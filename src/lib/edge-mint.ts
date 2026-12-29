@@ -225,7 +225,7 @@ function deriveRelated(nodes: readonly ResolutionNode[], edges: readonly KBEdge[
 
 /** Deterministic key identifying an edge by endpoints + relation. */
 function edgeKey(edge: Pick<KBEdge, 'from' | 'to'> & Partial<Pick<KBEdge, 'relation' | 'type'>>): string {
-  const relation = edge.relation ?? mapRelation(edge.type).relation ?? FALLBACK_RELATION;
+  const relation = edge.relation ?? resolveRelation(edge.type).relation;
   return buildEdgeId(edge.from, relation, edge.to);
 }
 
