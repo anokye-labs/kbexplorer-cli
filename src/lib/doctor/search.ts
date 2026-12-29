@@ -1,7 +1,13 @@
 import { execFile } from 'node:child_process';
 import { resolve } from 'node:path';
 import { promisify } from 'node:util';
-import { readArtifacts, checkDrift } from '@anokye-labs/kbexplorer-search';
+import {
+  buildLexicalIndex,
+  canonicalStringify,
+  checkDrift,
+  readArtifacts,
+  readLexicalArtifacts,
+} from '@anokye-labs/kbexplorer-search';
 import { buildEngineGraph } from '../engine-graph-builder.ts';
 import { readSourceRecord } from '../source.ts';
 import { buildProjectionMetadata } from '../../commands/search-index.ts';
@@ -48,14 +54,39 @@ export async function checkSearch({ cwd, env, offline }: {
     if (!artifact) {
       checks.push({ id: 'search.artifacts', status: 'warn', message: `Search artifacts missing in ${dir}; run \`kbx search-index\`.` });
     } else {
-      checks.push({ id: 'search.artifacts', status: 'pass', message: `Search artifacts found in ${dir}.` });
+      const lexicalRequired = search.embedding?.provider === 'lexical' || artifact.meta.providerType === 'lexical';
+      let lexicalIndexFresh = true;
+      if (lexicalRequired) {
+        try {
+          const lexicalArtifact = readLexicalArtifacts(artifactDir);
+          if (!lexicalArtifact) {
+            lexicalIndexFresh = false;
+            checks.push({ id: 'search.artifacts', status: 'warn', message: `Lexical search index missing in ${dir}; run \`kbx search-index\`.` });
+          } else {
+            const index = lexicalArtifact.index;
+            lexicalIndexFresh = Number.isFinite(index.k1)
+              && Number.isFinite(index.b)
+              && canonicalStringify(index) === canonicalStringify(buildLexicalIndex(artifact.units, {
+                k1: index.k1,
+                b: index.b,
+              }));
+            checks.push({ id: 'search.artifacts', status: 'pass', message: `Search artifacts found in ${dir}.` });
+          }
+        } catch {
+          lexicalIndexFresh = false;
+          checks.push({ id: 'search.artifacts', status: 'warn', message: `Lexical search index in ${dir} is unreadable; run \`kbx search-index\`.` });
+        }
+      } else {
+        checks.push({ id: 'search.artifacts', status: 'pass', message: `Search artifacts found in ${dir}.` });
+      }
       try {
         const graph = await buildEngineGraph(cwd);
         const projection = buildProjectionMetadata(graph);
         const meta = artifact.meta as typeof artifact.meta & { engineNodeIdSetHash?: string; projection?: unknown };
         const fresh = checkDrift(artifactDir, graph).fresh
           && meta.engineNodeIdSetHash === projection.engineNodeIdSetHash
-          && JSON.stringify(meta.projection ?? null) === JSON.stringify(projection.projection);
+          && JSON.stringify(meta.projection ?? null) === JSON.stringify(projection.projection)
+          && lexicalIndexFresh;
         checks.push(fresh
           ? { id: 'search.freshness', status: 'pass', message: 'Search artifacts are up to date.' }
           : { id: 'search.freshness', status: 'warn', message: 'Search artifacts are stale; run `kbx search-index`.' });
@@ -88,7 +119,8 @@ export async function checkSearch({ cwd, env, offline }: {
         if (typeof search.service.url !== 'string') throw new Error('Invalid URL');
         const url = new URL(search.service.url);
         if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw new Error('Invalid URL');
-        const response = await fetch(new URL('/health', url), {
+        url.pathname = `${url.pathname.replace(/\/+$/, '')}/health`;
+        const response = await fetch(url, {
           signal: AbortSignal.timeout(TIMEOUT_MS), redirect: 'error',
         });
         if (!response.ok) throw new Error('Unhealthy service');

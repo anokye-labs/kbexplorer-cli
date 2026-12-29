@@ -4,7 +4,13 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'node:http';
-import { writeArtifacts, extractSearchUnits, computeContentHash } from '@anokye-labs/kbexplorer-search';
+import {
+  buildLexicalIndex,
+  writeArtifacts,
+  writeLexicalArtifacts,
+  extractSearchUnits,
+  computeContentHash,
+} from '@anokye-labs/kbexplorer-search';
 import { buildEngineGraph } from '../../src/lib/engine-graph-builder.ts';
 import { buildProjectionMetadata } from '../../src/commands/search-index.ts';
 import { checkSearch } from '../../src/lib/doctor/search.ts';
@@ -29,15 +35,19 @@ function status(checks, id) {
   return check.status;
 }
 
-async function writeIndex(cwd, dir) {
+async function writeIndex(cwd, dir, provider = 'embedding') {
   mkdirSync(join(cwd, 'content'), { recursive: true });
   writeFileSync(join(cwd, 'content', 'config.yaml'), 'clusters:\n  x:\n    label: X\n');
   writeFileSync(join(cwd, 'content', 'page.md'), '---\nid: page\ntitle: Page\ncluster: x\n---\n\nSearchable content.\n');
   const graph = await buildEngineGraph(cwd);
   const units = extractSearchUnits(graph);
-  writeArtifacts(dir, units, units.map((unit) => ({ unitId: unit.unitId, vector: [1, 0] })), {
-    embedding: { provider: 'lexical', model: 'test' }, artifacts: { dir },
-  }, computeContentHash(graph));
+  if (provider === 'lexical') {
+    writeLexicalArtifacts(dir, units, buildLexicalIndex(units), computeContentHash(graph));
+  } else {
+    writeArtifacts(dir, units, units.map((unit) => ({ unitId: unit.unitId, vector: [1, 0] })), {
+      embedding: { provider: 'test', model: 'test' }, artifacts: { dir },
+    }, computeContentHash(graph));
+  }
   const metaPath = join(dir, 'index-meta.json');
   const meta = JSON.parse(readFileSync(metaPath, 'utf8'));
   const projection = buildProjectionMetadata(graph);
@@ -64,7 +74,7 @@ describe('doctor search readiness', () => {
 
   it('uses the same freshness rules as search-index including projection drift', async () => withProject(async (cwd) => {
     config(cwd, { embedding: { provider: 'lexical' }, artifacts: { dir: 'indexes' } });
-    await writeIndex(cwd, join(cwd, 'indexes'));
+    await writeIndex(cwd, join(cwd, 'indexes'), 'lexical');
     let checks = await checkSearch({ cwd, env: {}, offline: true });
     assert.equal(status(checks, 'search.artifacts'), 'pass');
     assert.equal(status(checks, 'search.freshness'), 'pass');
@@ -76,6 +86,42 @@ describe('doctor search readiness', () => {
     writeFileSync(metaPath, JSON.stringify(meta));
     writeFileSync(join(cwd, 'content', 'page.md'), '---\nid: page\ntitle: Page\ncluster: x\n---\n\nChanged content.\n');
     checks = await checkSearch({ cwd, env: {}, offline: true });
+    assert.equal(status(checks, 'search.freshness'), 'warn');
+  }));
+
+  it('validates required lexical indexes and their freshness', async () => withProject(async (cwd) => {
+    config(cwd, { embedding: { provider: 'lexical' }, artifacts: { dir: 'indexes' } });
+    const dir = join(cwd, 'indexes');
+    await writeIndex(cwd, dir, 'lexical');
+    let checks = await checkSearch({ cwd, env: {}, offline: true });
+    assert.equal(status(checks, 'search.artifacts'), 'pass');
+    assert.equal(status(checks, 'search.freshness'), 'pass');
+
+    const indexPath = join(dir, 'lexical-index.json');
+    const original = readFileSync(indexPath, 'utf8');
+    const customizedIndex = JSON.parse(original);
+    customizedIndex.k1 = 1.6;
+    customizedIndex.b = 0.6;
+    writeFileSync(indexPath, JSON.stringify(customizedIndex));
+    checks = await checkSearch({ cwd, env: {}, offline: true });
+    assert.equal(status(checks, 'search.freshness'), 'pass');
+
+    writeFileSync(indexPath, original);
+    rmSync(indexPath);
+    checks = await checkSearch({ cwd, env: {}, offline: true });
+    assert.equal(status(checks, 'search.artifacts'), 'warn');
+    assert.equal(status(checks, 'search.freshness'), 'warn');
+
+    writeFileSync(indexPath, '{');
+    checks = await checkSearch({ cwd, env: {}, offline: true });
+    assert.equal(status(checks, 'search.artifacts'), 'warn');
+    assert.equal(status(checks, 'search.freshness'), 'warn');
+
+    const staleIndex = JSON.parse(original);
+    staleIndex.postings = {};
+    writeFileSync(indexPath, JSON.stringify(staleIndex));
+    checks = await checkSearch({ cwd, env: {}, offline: true });
+    assert.equal(status(checks, 'search.artifacts'), 'pass');
     assert.equal(status(checks, 'search.freshness'), 'warn');
   }));
 
@@ -92,8 +138,10 @@ describe('doctor search readiness', () => {
 
   it('checks an optional service health endpoint and handles failures', async () => withProject(async (cwd) => {
     let healthy = true;
+    const requests = [];
     const server = createServer((req, res) => {
-      res.writeHead(req.url === '/health' ? 200 : 404);
+      requests.push(req.url);
+      res.writeHead(['/health', '/kb-search/health'].includes(req.url) ? 200 : 404);
       res.end(JSON.stringify({ status: healthy ? 'ok' : 'error' }));
     });
     await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -102,6 +150,11 @@ describe('doctor search readiness', () => {
       config(cwd, { embedding: { provider: 'lexical' }, service: { url: `http://127.0.0.1:${port}` } });
       let checks = await checkSearch({ cwd, env: {}, offline: false });
       assert.equal(status(checks, 'search.service'), 'pass');
+      assert.equal(requests.at(-1), '/health');
+      config(cwd, { embedding: { provider: 'lexical' }, service: { url: `http://127.0.0.1:${port}/kb-search` } });
+      checks = await checkSearch({ cwd, env: {}, offline: false });
+      assert.equal(status(checks, 'search.service'), 'pass');
+      assert.equal(requests.at(-1), '/kb-search/health');
       healthy = false;
       checks = await checkSearch({ cwd, env: {}, offline: false });
       assert.equal(status(checks, 'search.service'), 'warn');

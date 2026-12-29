@@ -170,7 +170,7 @@ describe('search-index project configuration', () => {
     }));
     const plan = runIndex(dir, '--dry-run');
     assert.equal(plan.status, 0, plan.stderr);
-    assert.match(plan.stdout, /Artifact dir:\s+indexes\/configured\//);
+    assert.match(plan.stdout, /Artifact dir:\s+indexes[\\/]configured[\\/]/);
     assert.match(plan.stdout, /Provider:\s+test-provider/);
     assert.match(plan.stdout, /Model:\s+configured-model/);
     assert.equal(existsSync(join(dir, 'indexes')), false);
