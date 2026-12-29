@@ -246,7 +246,7 @@ function normalizeSource(
   }
   // Optional access label (a KBAccessLabel): every node/edge this source produces
   // inherits it unless the node/edge already carries its own label. Label-only —
-  // the host enforces. An empty block is no label; an unreadable one is `unknown`.
+  // the host enforces. An empty/garbage block normalizes away to no label.
   if (entry.access != null && !isPlainObject(entry.access)) {
     throw new CompositeConfigError(
       `Source "${sourceId}": "access" must be a KBAccessLabel object when set.`,

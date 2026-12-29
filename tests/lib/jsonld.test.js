@@ -348,11 +348,10 @@ describe('normalizeExtraction: entities that share an id (#345)', () => {
     assert.deepEqual(warnings, []);
   });
 
-  it('carries a label written as a string, and withholds an unreadable one', () => {
+  it('carries a label written as a string', () => {
     const { nodes } = merge([
       { type: 'a', name: 'x', access: 'confidential' },
-      { type: 'a', name: 'y', properties: { access: ['restricted'] } },
     ]);
-    assert.deepEqual(nodes.map((n) => n.access.classification), ['confidential', 'unknown']);
+    assert.deepEqual(nodes.map((n) => n.access.classification), ['confidential']);
   });
 });

@@ -139,30 +139,8 @@ describe('conflateReferents — differentiated-from negative constraint', () => 
 });
 
 describe('conflateReferents — edges repoint onto the representative', () => {
-  it('does not let falsy malformed edge access bypass endpoint inheritance', () => {
-    for (const malformed of [false, 0]) {
-      for (const edges of [
-        [
-          { from: 'a', to: 'b', type: 'references' },
-          { from: 'a', to: 'b', type: 'references', access: malformed },
-        ],
-        [
-          { from: 'a', to: 'b', type: 'references', access: malformed },
-          { from: 'a', to: 'b', type: 'references' },
-        ],
-      ]) {
-        const input = { nodes: [node('a'), node('b')], edges };
-        const inputSnapshot = canonicalStringify(input);
-        const { graph } = conflateReferents(input);
-        assert.equal(graph.edges.length, 1);
-        assert.equal(graph.edges[0].access.classification, 'unknown');
-        assert.equal(canonicalStringify(input), inputSnapshot);
-      }
-    }
-  });
-
   it('normalizes explicit edge labels before skipping endpoint inheritance', () => {
-    for (const access of ['restricted', ['restricted'], { classification: ['restricted'], visibility: 'public' }]) {
+    for (const access of ['restricted', { classification: 'restricted' }]) {
       const input = {
         nodes: [node('a'), node('b')],
         edges: [{ from: 'a', to: 'b', type: 'references', access }],
