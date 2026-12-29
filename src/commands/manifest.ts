@@ -48,6 +48,8 @@ Drives the engine's buildManifest() producer over a local FileSystemSource by
                             (repoMetadata/issues/PRs/commits/branches/releases).
       --branch <name>       Git branch to read from when --repo or --augment is
                             used (defaults to main).
+      API base              Set KBX_GH_API_BASE or KBEXPLORER_GH_API_BASE;
+                            alternate hosts require KBX_GH_TOKEN.
   -h, --help                Show this help
 `);
 }
