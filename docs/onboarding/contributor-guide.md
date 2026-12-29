@@ -1,10 +1,15 @@
 # Contributor Guide — kbexplorer-cli
 
+> **Architecture note:** Some implementation examples in this guide predate
+> the TypeScript and package split. For the current dispatcher, dependency
+> boundaries, and source paths, see [system internals](../system-internals.md).
+
 **Audience:** engineers who work on the kbx **CLI codebase** — whether you're landing
 your first PR or making deep architectural changes. Assumes you're comfortable with JavaScript
-and general software engineering. This repo is **modern Node.js (ES modules), Node ≥ 22, with
-zero runtime dependencies**, so there is no language-foundations section to wade through — if
-you know JS and `async/await`, you know enough to start. Every claim links to source on `main`.
+and general software engineering. The CLI is written in TypeScript, bundled as ES modules,
+and requires Node ≥ 22. Its runtime dependencies include Core, Engine, the rich Markdown
+provider, Search, the MCP SDK, and YAML; see [`package.json`](../../package.json). There is no
+language-foundations section — familiarity with JS and `async/await` is enough to start.
 
 > **Two audiences, one guide.** Parts II–III get you productive fast (structure, patterns,
 > setup, first PR, tests). **Part IV — Architecture & internals** is the deep "why" for

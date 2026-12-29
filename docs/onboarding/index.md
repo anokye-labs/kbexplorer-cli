@@ -1,13 +1,17 @@
 # kbexplorer-cli — Onboarding Hub
 
-**kbexplorer-cli** is a zero-dependency Node.js command-line tool that turns any GitHub
-repository into a navigable, interactive **knowledge graph**. It installs a visual
-"explorer" web app into a host repo (as a git submodule or a one-time vendored copy),
-wires up a set of Copilot agents and skills, and generates a *manifest* of the repo's
-issues, pull requests, README, file tree, and hand-authored markdown — which the explorer
-renders as an explorable constellation of cards, force-directed networks, and deep-dive
-reading views. The CLI itself ships no runtime dependencies: it orchestrates `git`, the
-`gh` CLI, and `vite` (from the installed template) using only Node built-ins.
+> **Architecture note:** This onboarding material contains historical
+> implementation details. For the current TypeScript dispatcher, runtime
+> dependencies, command surface and package boundaries, use the
+> [system internals guide](../system-internals.md).
+
+**kbexplorer-cli** is a Node.js command-line tool for building a navigable
+**knowledge graph**. It installs a separate visual explorer into a host repo,
+installs agents and skills, and generates repository manifests. Local manifests
+contain local data; live GitHub data requires a remote or augmented source.
+The CLI depends on the shared Core, Engine, rich Markdown provider and Search
+packages as well as other runtime dependencies.
+([package.json](../../package.json), [manifest builder](../../src/lib/manifest-build.ts))
 
 This folder contains three onboarding guides, each written for a different reader. Pick the
 one that matches what you're doing — or read several if you wear multiple hats.
@@ -23,74 +27,22 @@ one that matches what you're doing — or read several if you wear multiple hats
 ## What this project is, in one minute
 
 - **Type:** A CLI distributed on npm as [`@anokye-labs/kbx`](https://github.com/anokye-labs/kbexplorer-cli/blob/main/package.json#L2), run via `npx kbx <command>`.
-- **Language/runtime:** JavaScript (ES modules), Node.js **≥ 22** — see [`package.json:26-28`](https://github.com/anokye-labs/kbexplorer-cli/blob/main/package.json#L26-L28).
-- **Dependencies:** **None at runtime.** The CLI shells out to `git`, `gh`, and `vite`. This keeps `npx` cold-starts fast and the supply chain tiny.
-- **Two halves:** this repo is the **CLI** (the installer/orchestrator). The visual app it installs lives in a separate repo, [`anokye-labs/kbexplorer-template`](https://github.com/anokye-labs/kbexplorer-cli/blob/main/src/lib/version.js#L12).
-- **Ten commands:** `init`, `generate`, `dev`, `build`, `manifest`, `update`, `links`, `audit`, `affected`, `scaffold` — routed by [`bin/cli.js:22-33`](https://github.com/anokye-labs/kbexplorer-cli/blob/main/bin/cli.js#L22-L33).
+- **Language/runtime:** TypeScript bundled as ESM for Node.js **≥ 22**. ([package.json](../../package.json))
+- **Dependencies:** Core, Engine, rich Markdown provider, Search, MCP SDK and YAML. ([package.json](../../package.json))
+- **Separate visual app:** the CLI installs and orchestrates the [template](https://github.com/anokye-labs/kbexplorer-template).
+- **Commands:** the current dispatcher and usage live in [`src/cli.ts`](../../src/cli.ts).
 
 ## The 10,000-foot picture
 
-```mermaid
-graph TB
-    user([Developer]):::actor --> cli["bin/cli.js<br>command router"]:::core
-
-    subgraph cmds["src/commands — one module per command"]
-        init["init"]:::node
-        gen["generate"]:::node
-        dev["dev"]:::node
-        build["build"]:::node
-        manifest["manifest"]:::node
-        update["update"]:::node
-        links["links"]:::node
-        audit["audit"]:::node
-        affected["affected"]:::node
-        scaffold["scaffold"]:::node
-    end
-
-    cli --> cmds
-
-    subgraph lib["src/lib — shared, dependency-free logic"]
-        detect["detect-repo.js"]:::node
-        version["version.js"]:::node
-        source["source.js"]:::node
-        args["args.js"]:::node
-        mlib["manifest.js"]:::node
-        transform["transform.js"]:::node
-        frontmatter["frontmatter.js"]:::node
-        auditlib["audit.js"]:::node
-        affectedlib["affected.js"]:::node
-    end
-
-    cmds --> lib
-
-    subgraph host["Host repo — what the CLI writes/reads"]
-        kbdir[".kbx/ (explorer app)"]:::store
-        rec[".kbx.json (source record)"]:::store
-        env[".env.kbx"]:::store
-        gh[".github/agents + skills"]:::store
-        content["content/*.md"]:::store
-    end
-
-    init --> host
-    gen --> content
-    dev --> viteapp["Vite dev server<br>(from .kbx/)"]:::ext
-    kbdir -. serves .-> viteapp
-
-    classDef actor fill:#2d333b,stroke:#6d5dfc,color:#e6edf3
-    classDef core fill:#2d333b,stroke:#39FF14,color:#e6edf3
-    classDef node fill:#2d333b,stroke:#6d5dfc,color:#e6edf3
-    classDef store fill:#161b22,stroke:#30363d,color:#e6edf3
-    classDef ext fill:#161b22,stroke:#8b949e,color:#e6edf3
-```
-
-<!-- Sources: bin/cli.js:22-30, src/commands/*, src/lib/*, src/commands/init.js:58-149, src/commands/dev.js:29-38 -->
+See the [package boundary diagram and data flows](../system-internals.md#boundaries-and-entry-points)
+for the current architecture.
 
 ## Key vocabulary (full glossaries live in each guide)
 
 - **Host repo** — the repository you run `kbx init` in. The CLI installs into it.
 - **Template / explorer app** — the Vite web app that renders the graph, installed at `.kbx/`.
 - **Self-hosted mode** — running the CLI inside the template repo itself; no submodule needed.
-- **Manifest** — a JSON snapshot of repo data (tree, README, issues, PRs, commits, authored content) the explorer reads.
+- **Manifest** — a JSON snapshot of repository data the explorer reads; the source determines which fields are populated.
 - **Catalogue** — the JSON the `kb-architect` agent produces; transformed into `content/*.md` nodes.
 - **Node / cluster / connection** — the graph model: a node is a page, a cluster groups nodes, a connection is an edge.
 - **Install mode** — `submodule` (default, pinned git submodule) or `vendor` (one-time copy).
