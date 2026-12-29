@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -161,6 +161,22 @@ describe('doctor search readiness', () => {
     assert.equal(status(checks, 'search.provider'), 'warn');
     checks = await checkSearch({ cwd, env: {}, offline: true });
     assert.match(checks.find((c) => c.id === 'search.provider').message, /offline/i);
+  }));
+
+  it('treats option-like provider and model values as data', async () => withProject(async (cwd) => {
+    const marker = join(cwd, 'unexpected-preload');
+    const preload = join(cwd, 'preload.mjs');
+    writeFileSync(preload, `import { writeFileSync } from 'node:fs'; writeFileSync(${JSON.stringify(marker)}, 'executed');`);
+    const option = `--import=${pathToFileURL(preload).href}`;
+    config(cwd, { embedding: { provider: option } });
+    const checks = await checkSearch({ cwd, env: {}, offline: false });
+    assert.equal(status(checks, 'search.provider'), 'warn');
+    assert.equal(existsSync(marker), false);
+
+    config(cwd, { embedding: { provider: 'lexical', model: option } });
+    const lexicalChecks = await checkSearch({ cwd, env: {}, offline: false });
+    assert.equal(status(lexicalChecks, 'search.provider'), 'pass');
+    assert.equal(existsSync(marker), false);
   }));
 
   it('probes the configured model or falls back to the artifact model', async () => withProject(async (cwd) => {

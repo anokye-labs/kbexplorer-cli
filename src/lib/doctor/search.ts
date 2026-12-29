@@ -28,7 +28,7 @@ async function probeProvider(provider: string, model: string, env: NodeJS.Proces
     const provider = getProvider(process.argv[1], { model: process.argv[2] });
     if (process.argv[1] !== 'lexical') await provider.embed(['search readiness']);
   `;
-  await execFileAsync(process.execPath, ['--input-type=module', '-e', script, provider, model], {
+  await execFileAsync(process.execPath, ['--input-type=module', '-e', script, '--', provider, model], {
     env, timeout: TIMEOUT_MS, windowsHide: true,
   });
 }
