@@ -64,6 +64,9 @@ The `--provider`, `--model`, and `--dir` flags override these settings.
 `kbx search` uses the configured artifact directory and provider too; its
 `--dir` and `--provider` flags override them. The query model defaults to the
 indexed artifact's model and can be overridden with `--model`.
+Run `kbx search "audit" --limit 5 --cluster infra` for ranked results. Use
+`--format table` for a table, `--format json` (or `--json`) for JSON, or
+`--format minimal` for one node ID per line. `--json` overrides `--format`.
 
 ### Non-interactive setup (CI / scripted / no TTY)
 
@@ -294,6 +297,15 @@ When a base is set the CLI sends `Authorization: token <token>` where `<token>` 
 | 1 | `KBX_GH_TOKEN` env var |
 | 2 | `GH_TOKEN` env var |
 | 3 | Anonymous (no header sent) |
+
+For `kbx manifest --repo` and `--augment`, `KBX_GH_API_BASE` (or the
+`KBEXPLORER_GH_API_BASE` compatibility alias) is forwarded to the engine. On
+alternate hosts, only the explicitly configured `KBX_GH_TOKEN` is forwarded;
+`GITHUB_TOKEN` and `GH_TOKEN` are retained for the default `api.github.com`
+host and are not sent to custom API bases.
+Empty base values are treated as unset, and trailing slashes are removed.
+A selected base consisting only of slashes is rejected before any GitHub
+request rather than falling back to the default host or the compatibility alias.
 
 ### Repo-local config
 

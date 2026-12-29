@@ -11,7 +11,7 @@
     "typecheck": "tsc --noEmit",
     "lint": "oxlint --deny-warnings",
     "test": "node --experimental-strip-types scripts/run-tests.js",
-    "coverage": "node --experimental-strip-types scripts/run-tests.js --experimental-test-coverage --test-coverage-include=\"src/**\" --test-coverage-lines=87 --test-coverage-branches=81 --test-coverage-functions=89",
+    "coverage": "node --experimental-strip-types scripts/run-tests.js --experimental-test-coverage --test-coverage-include=\"src/**\" --test-coverage-lines=88 --test-coverage-branches=81 --test-coverage-functions=90 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=./scripts/coverage-reporter.js --test-reporter-destination=stderr",
     "kb:dev": "kbx dev",
     "kb:build": "kbx build",
     "kb:generate": "kbx generate"
@@ -50,6 +50,7 @@
     "@anokye-labs/kbexplorer-provider-rich-markdown": "^0.1.3",
     "@anokye-labs/kbexplorer-search": "^0.1.1",
     "@modelcontextprotocol/sdk": "1.32.1",
+    "string-width": "^9.0.0",
     "yaml": "^2.9.0"
   },
   "devDependencies": {

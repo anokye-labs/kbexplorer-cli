@@ -12,6 +12,7 @@
  */
 
 import { resolve, relative } from 'node:path';
+import stringWidth from 'string-width';
 import { parseSearchArgs } from '../lib/args.ts';
 import { readSourceRecord } from '../lib/source.ts';
 
@@ -38,7 +39,8 @@ function printHelp() {
     --dir <path>          Artifact directory (default: ${DEFAULT_ARTIFACT_DIR})
     --provider <name>     Embedding provider (default: openai)
     --model <id>          Embedding model (must match indexed model)
-    --json                Machine-readable JSON output
+    --format <format>     Output format: table, json, or minimal
+    --json                Machine-readable JSON output (overrides --format)
     -h, --help            Show this help
 `);
 }
@@ -52,6 +54,11 @@ export default async function search(args: string[] = []): Promise<void> {
   if (opts.help) {
     printHelp();
     return;
+  }
+
+  if (opts.format !== null && !['table', 'json', 'minimal'].includes(opts.format)) {
+    console.error('✗ Invalid --format. Choose table, json, or minimal.');
+    process.exit(1);
   }
 
   if (!opts.query) {
@@ -112,13 +119,33 @@ export default async function search(args: string[] = []): Promise<void> {
     minScore: opts.minScore ?? undefined,
   });
 
-  if (opts.json) {
+  if (opts.json || opts.format === 'json') {
     console.log(JSON.stringify({ query: opts.query, results }, null, 2));
+    return;
+  }
+
+  if (opts.format === 'minimal') {
+    for (const result of results) console.log(result.nodeId);
     return;
   }
 
   if (results.length === 0) {
     console.log(`No results for "${opts.query}".`);
+    return;
+  }
+
+  if (opts.format === 'table') {
+    const rows = [
+      ['Title', 'Score', 'Cluster', 'Snippet'],
+      ...results.map((r) => [
+        r.title, formatScore(r.score), r.cluster,
+        (r.snippet || '').replace(/\s+/g, ' ').trim(),
+      ]),
+    ];
+    const widths = rows[0].map((_, i) => Math.max(...rows.map((row) => stringWidth(row[i]))));
+    for (const row of rows) {
+      console.log(row.map((cell, i) => i === row.length - 1 ? cell : cell + ' '.repeat(widths[i] - stringWidth(cell))).join('  '));
+    }
     return;
   }
 
