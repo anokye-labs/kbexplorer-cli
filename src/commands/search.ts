@@ -12,6 +12,7 @@
  */
 
 import { resolve, relative } from 'node:path';
+import stringWidth from 'string-width';
 import { parseSearchArgs } from '../lib/args.ts';
 import { readSourceRecord } from '../lib/source.ts';
 
@@ -141,9 +142,9 @@ export default async function search(args: string[] = []): Promise<void> {
         (r.snippet || '').replace(/\s+/g, ' ').trim(),
       ]),
     ];
-    const widths = rows[0].map((_, i) => Math.max(...rows.map((row) => row[i].length)));
+    const widths = rows[0].map((_, i) => Math.max(...rows.map((row) => stringWidth(row[i]))));
     for (const row of rows) {
-      console.log(row.map((cell, i) => i === row.length - 1 ? cell : cell.padEnd(widths[i])).join('  '));
+      console.log(row.map((cell, i) => i === row.length - 1 ? cell : cell + ' '.repeat(widths[i] - stringWidth(cell))).join('  '));
     }
     return;
   }

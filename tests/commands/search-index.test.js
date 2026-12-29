@@ -161,6 +161,29 @@ describe('search project configuration', () => {
     assert.match(emptyTable.stdout, /No results/);
   }));
 
+  it('aligns table columns by terminal display width', () => withProject((dir) => {
+    for (const [id, title] of [
+      ['chinese', '中文标题'],
+      ['combining', 'e\u0301'],
+      ['emoji', '👨‍👩‍👧‍👦'],
+    ]) {
+      writeFileSync(join(dir, 'content', `${id}.md`), `---\nid: ${id}\ntitle: ${title}\ncluster: x\n---\n\nSearchable content.\n`);
+    }
+    const build = runIndex(dir, '--provider', 'test-provider');
+    assert.equal(build.status, 0, build.stderr);
+
+    const table = runSearch(dir, 'content', '--provider', 'test-provider', '--format', 'table', '--limit', '10');
+    assert.equal(table.status, 0, table.stderr);
+    const lines = table.stdout.trimEnd().split(/\r?\n/);
+    assert.equal(lines[0], 'Title     Score   Cluster  Snippet');
+    for (const line of [
+      'Page      100.0%  x        Searchable content.',
+      '中文标题  100.0%  x        Searchable content.',
+      'e\u0301         100.0%  x        Searchable content.',
+      '👨‍👩‍👧‍👦        100.0%  x        Searchable content.',
+    ]) assert.ok(lines.includes(line), `Missing aligned row: ${line}\n${table.stdout}`);
+  }));
+
   it('rejects invalid and missing formats', () => withProject((dir) => {
     for (const args of [['--format', 'xml'], ['--format'], ['--format=']]) {
       const result = runSearch(dir, 'content', ...args);
