@@ -1,9 +1,9 @@
 /**
  * kbx search-index — Build or check semantic search artifacts.
  *
- * Reads the kbx content model, derives SearchUnits from the knowledge
- * graph, generates embeddings via a pluggable provider, and writes checked-in
- * search artifacts (index-meta.json, units.json, vectors.json).
+ * Reads the kbx content model and derives SearchUnits from the knowledge
+ * graph. Embedding providers generate vectors; the lexical provider builds a
+ * local BM25 index. Both write checked-in search artifacts.
  *
  * In --check mode: verifies committed artifacts are fresh relative to the
  * current graph — no embedding API calls, pure deterministic comparison.
@@ -133,9 +133,9 @@ function printHelp() {
 
   Usage: kbx search-index [options]
 
-  Reads content/, extracts SearchUnits from the knowledge graph, generates
-  embeddings, and writes checked-in artifacts to the artifact directory.
-  Settings come from the search block in .kbx.json; flags take precedence.
+  Reads content/, extracts SearchUnits from the knowledge graph, and writes
+  checked-in search artifacts. The lexical provider builds a local BM25 index
+  without embedding API calls. Settings come from .kbx.json; flags take precedence.
 
   Options:
     --check               Drift gate: verify artifacts are fresh (no API calls)
@@ -167,7 +167,8 @@ export default async function searchIndex(args: string[] = []): Promise<void> {
   const configuredModel = searchConfig?.embedding?.model;
   const artifactDir = resolve(cwd, opts.dir || (typeof configuredDir === 'string' && configuredDir) || DEFAULT_ARTIFACT_DIR);
   const providerName = opts.provider || (typeof configuredProvider === 'string' && configuredProvider) || DEFAULT_PROVIDER;
-  const modelName = opts.model || (typeof configuredModel === 'string' && configuredModel) || DEFAULT_MODEL;
+  const modelName = opts.model || (typeof configuredModel === 'string' && configuredModel)
+    || (providerName === 'lexical' ? 'lexical-bm25' : DEFAULT_MODEL);
 
   // Build the graph via the engine-backed pipeline so search-index uses the
   // same KBGraph shape as the SPA and the affordance layer.
@@ -187,7 +188,19 @@ export default async function searchIndex(args: string[] = []): Promise<void> {
     process.exit(1);
   }
 
-  const { extractSearchUnits, computeContentHash, readArtifacts, writeArtifacts, checkDrift, generateEmbeddings, getProvider } = search;
+  const {
+    buildLexicalIndex,
+    canonicalStringify,
+    extractSearchUnits,
+    computeContentHash,
+    readArtifacts,
+    readLexicalArtifacts,
+    writeArtifacts,
+    writeLexicalArtifacts,
+    checkDrift,
+    generateEmbeddings,
+    getProvider,
+  } = search;
   const projectionMeta = buildProjectionMetadata(graph);
 
   // ── Dry run ──
@@ -209,10 +222,31 @@ export default async function searchIndex(args: string[] = []): Promise<void> {
   // ── Check mode ──
   if (opts.check) {
     const result = checkDrift(artifactDir, graph);
-    const previousMeta: ProjectionAwareMeta = readArtifacts(artifactDir)?.meta ?? {};
+    const previousArtifact = readArtifacts(artifactDir);
+    const previousMeta: ProjectionAwareMeta = previousArtifact?.meta ?? {};
     const nodeHashMatch = previousMeta.engineNodeIdSetHash === projectionMeta.engineNodeIdSetHash;
     const projectionMatch = JSON.stringify(previousMeta.projection ?? null) === JSON.stringify(projectionMeta.projection);
-    const fresh = Boolean(result.fresh && nodeHashMatch && projectionMatch);
+    const lexicalRequired = providerName === 'lexical' || previousMeta.providerType === 'lexical';
+    let lexicalIndexMatch: boolean | undefined;
+    if (lexicalRequired) {
+      try {
+        const lexicalArtifact = readLexicalArtifacts(artifactDir);
+        if (!lexicalArtifact) {
+          lexicalIndexMatch = false;
+        } else {
+          const index = lexicalArtifact.index;
+          lexicalIndexMatch = Number.isFinite(index.k1)
+            && Number.isFinite(index.b)
+            && canonicalStringify(index) === canonicalStringify(buildLexicalIndex(previousArtifact?.units ?? [], {
+            k1: index.k1,
+            b: index.b,
+            }));
+        }
+      } catch {
+        lexicalIndexMatch = false;
+      }
+    }
+    const fresh = Boolean(result.fresh && nodeHashMatch && projectionMatch && lexicalIndexMatch !== false);
     const relDir = relative(cwd, artifactDir);
     const payload = {
       ...result,
@@ -223,6 +257,7 @@ export default async function searchIndex(args: string[] = []): Promise<void> {
       previousProjection: previousMeta.projection,
       nodeHashMatch,
       projectionMatch,
+      ...(lexicalRequired ? { lexicalIndexMatch } : {}),
     };
 
     if (opts.json) {
@@ -239,6 +274,9 @@ export default async function searchIndex(args: string[] = []): Promise<void> {
       }
       if (!projectionMatch) {
         console.error(`  Projection metadata mismatch (access exclusion / unit-less node kinds changed).`);
+      }
+      if (lexicalRequired && !lexicalIndexMatch) {
+        console.error(`  Lexical BM25 index is missing, unreadable, or stale.`);
       }
       if (result.missingUnits.length > 0) {
         console.error(`  Missing units: ${result.missingUnits.join(', ')}`);
@@ -267,6 +305,19 @@ export default async function searchIndex(args: string[] = []): Promise<void> {
   console.log(`  Search units:   ${units.length}`);
   console.log(`  Provider:       ${providerName}`);
   console.log(`  Model:          ${modelName}`);
+
+  if (providerName === 'lexical') {
+    writeLexicalArtifacts(artifactDir, units, buildLexicalIndex(units), contentHash, modelName);
+    persistProjectionMetadata(artifactDir, {
+      contentHash,
+      unitCount: units.length,
+      engineNodeIdSetHash: projectionMeta.engineNodeIdSetHash,
+      projection: projectionMeta.projection,
+    });
+    console.log(`✅ Search artifacts written to ${relDir}/`);
+    console.log(`   index-meta.json  units.json  vectors.json  lexical-index.json`);
+    return;
+  }
 
   let provider;
   try {

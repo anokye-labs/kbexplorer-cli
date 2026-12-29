@@ -26,7 +26,7 @@ npm install -D @anokye-labs/kbx
 | `kbx generate` | Run content generation pipeline (architect → transform → writer) |
 | `kbx derive <source...>` | Extract JSON-LD entities from unstructured sources (.docx/.md/.txt) via Copilot |
 | `kbx scaffold <slug> --cluster <id>` | Create a single new content page with valid frontmatter |
-| `kbx search-index` | Build or check semantic search artifacts |
+| `kbx search-index` | Build or check search artifacts |
 | `kbx audit` | Schema/structural validation (duplicate ids, broken parents, cycles) — CI-grade |
 | `kbx affected <git-ref>` | Map a git diff to impacted content nodes via citations |
 | `kbx links` | Graph health report (orphans, weak clusters, coverage gaps) |
@@ -61,6 +61,7 @@ supported):
 Run `kbx search-index` to build artifacts, `kbx search-index --dry-run` to
 preview, or `kbx search-index --check` to check for drift without API calls.
 The `--provider`, `--model`, and `--dir` flags override these settings.
+Use `--provider lexical` to build a local BM25 index without embedding API calls.
 `kbx search` uses the configured artifact directory and provider too; its
 `--dir` and `--provider` flags override them. The query model defaults to the
 indexed artifact's model and can be overridden with `--model`.

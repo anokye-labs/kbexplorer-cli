@@ -47,12 +47,14 @@ export async function checkSearch({ cwd, env, offline }: {
   const dir = typeof search.artifacts?.dir === 'string' && search.artifacts.dir
     ? search.artifacts.dir : '.search';
   const artifactDir = resolve(cwd, dir);
+  const lexicalConfigured = search.embedding?.provider === 'lexical';
   const checks: Check[] = [{ id: 'search.config', status: 'pass', message: 'Search is configured.' }];
 
   try {
     const artifact = readArtifacts(artifactDir);
     if (!artifact) {
-      checks.push({ id: 'search.artifacts', status: 'warn', message: `Search artifacts missing in ${dir}; run \`kbx search-index\`.` });
+      const command = lexicalConfigured ? 'kbx search-index --provider lexical' : 'kbx search-index';
+      checks.push({ id: 'search.artifacts', status: 'warn', message: `Search artifacts missing in ${dir}; run \`${command}\`.` });
     } else {
       const lexicalRequired = search.embedding?.provider === 'lexical' || artifact.meta.providerType === 'lexical';
       let lexicalIndexFresh = true;
@@ -61,7 +63,7 @@ export async function checkSearch({ cwd, env, offline }: {
           const lexicalArtifact = readLexicalArtifacts(artifactDir);
           if (!lexicalArtifact) {
             lexicalIndexFresh = false;
-            checks.push({ id: 'search.artifacts', status: 'warn', message: `Lexical search index missing in ${dir}; run \`kbx search-index\`.` });
+            checks.push({ id: 'search.artifacts', status: 'warn', message: `Lexical search index missing in ${dir}; run \`kbx search-index --provider lexical\`.` });
           } else {
             const index = lexicalArtifact.index;
             lexicalIndexFresh = Number.isFinite(index.k1)
@@ -74,7 +76,7 @@ export async function checkSearch({ cwd, env, offline }: {
           }
         } catch {
           lexicalIndexFresh = false;
-          checks.push({ id: 'search.artifacts', status: 'warn', message: `Lexical search index in ${dir} is unreadable; run \`kbx search-index\`.` });
+          checks.push({ id: 'search.artifacts', status: 'warn', message: `Lexical search index in ${dir} is unreadable; run \`kbx search-index --provider lexical\`.` });
         }
       } else {
         checks.push({ id: 'search.artifacts', status: 'pass', message: `Search artifacts found in ${dir}.` });
@@ -89,7 +91,11 @@ export async function checkSearch({ cwd, env, offline }: {
           && lexicalIndexFresh;
         checks.push(fresh
           ? { id: 'search.freshness', status: 'pass', message: 'Search artifacts are up to date.' }
-          : { id: 'search.freshness', status: 'warn', message: 'Search artifacts are stale; run `kbx search-index`.' });
+          : {
+            id: 'search.freshness',
+            status: 'warn',
+            message: `Search artifacts are stale; run \`kbx search-index${lexicalRequired ? ' --provider lexical' : ''}\`.`,
+          });
       } catch {
         checks.push({ id: 'search.freshness', status: 'warn', message: 'Could not verify search artifact freshness; run `kbx search-index --check`.' });
       }

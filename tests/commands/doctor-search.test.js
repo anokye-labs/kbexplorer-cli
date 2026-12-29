@@ -111,6 +111,7 @@ describe('doctor search readiness', () => {
     checks = await checkSearch({ cwd, env: {}, offline: true });
     assert.equal(status(checks, 'search.artifacts'), 'warn');
     assert.equal(status(checks, 'search.freshness'), 'warn');
+    assert.match(checks.find((check) => check.id === 'search.artifacts').message, /kbx search-index --provider lexical/);
 
     writeFileSync(indexPath, '{');
     checks = await checkSearch({ cwd, env: {}, offline: true });
@@ -123,6 +124,7 @@ describe('doctor search readiness', () => {
     checks = await checkSearch({ cwd, env: {}, offline: true });
     assert.equal(status(checks, 'search.artifacts'), 'pass');
     assert.equal(status(checks, 'search.freshness'), 'warn');
+    assert.match(checks.find((check) => check.id === 'search.freshness').message, /kbx search-index --provider lexical/);
   }));
 
   it('checks provider availability, legacy config and offline behavior', async () => withProject(async (cwd) => {

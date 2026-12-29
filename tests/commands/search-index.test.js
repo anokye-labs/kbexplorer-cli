@@ -311,6 +311,45 @@ describe('search-index project configuration', () => {
     assert.equal(staleJson.status, 1);
     assert.equal(JSON.parse(staleJson.stdout).fresh, false);
   }));
+
+  it('builds and repairs lexical artifacts and detects lexical index drift', () => withProject((dir) => {
+    writeFileSync(join(dir, '.kbx.json'), JSON.stringify({
+      search: { embedding: { provider: 'lexical' }, artifacts: { dir: 'indexes' } },
+    }));
+    const artifactDir = join(dir, 'indexes');
+    const lexicalIndexPath = join(artifactDir, 'lexical-index.json');
+    const build = runIndex(dir);
+    assert.equal(build.status, 0, build.stderr);
+    assert.ok(existsSync(lexicalIndexPath));
+    const meta = JSON.parse(readFileSync(join(artifactDir, 'index-meta.json'), 'utf8'));
+    assert.equal(meta.providerType, 'lexical');
+    assert.equal(meta.model, 'lexical-bm25');
+
+    const fresh = runIndex(dir, '--check', '--json');
+    assert.equal(fresh.status, 0, fresh.stderr);
+    assert.equal(JSON.parse(fresh.stdout).lexicalIndexMatch, true);
+
+    const staleIndex = JSON.parse(readFileSync(lexicalIndexPath, 'utf8'));
+    staleIndex.postings = {};
+    writeFileSync(lexicalIndexPath, JSON.stringify(staleIndex));
+    const stale = runIndex(dir, '--check', '--json');
+    assert.equal(stale.status, 1);
+    assert.equal(JSON.parse(stale.stdout).lexicalIndexMatch, false);
+
+    const repaired = runIndex(dir);
+    assert.equal(repaired.status, 0, repaired.stderr);
+    assert.ok(existsSync(lexicalIndexPath));
+    assert.equal(JSON.parse(runIndex(dir, '--check', '--json').stdout).fresh, true);
+
+    rmSync(lexicalIndexPath);
+    const missing = runIndex(dir, '--check', '--json');
+    assert.equal(missing.status, 1);
+    assert.equal(JSON.parse(missing.stdout).lexicalIndexMatch, false);
+    const rebuilt = runIndex(dir);
+    assert.equal(rebuilt.status, 0, rebuilt.stderr);
+    assert.ok(existsSync(lexicalIndexPath));
+    assert.equal(JSON.parse(runIndex(dir, '--check', '--json').stdout).fresh, true);
+  }));
 });
 
 describe('search-index projection metadata', () => {
