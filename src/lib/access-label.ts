@@ -44,6 +44,11 @@ const visibilityRank = (token: AccessVisibility | null | undefined): number =>
       ? VISIBILITY_RANK[token]
       : VISIBILITY_RANK[ACCESS_TOP_VISIBILITY];
 
+const canonicalizeBuiltinToken = (token: string, builtins: object): string => {
+  const normalized = token.trim().toLowerCase();
+  return hasOwn(builtins, normalized) ? normalized : token;
+};
+
 /** Nothing was written: absent, blank, or a list or map with only blank values. */
 const isBlank = (value: unknown): boolean => {
   if (value === undefined || value === null) return true;
@@ -63,12 +68,32 @@ const inheritedTokens = new Set(Object.getOwnPropertyNames(Object.prototype).map
  */
 export const normalizeAccessLabel = (raw: unknown): KBAccessLabel | undefined => {
   if (isBlank(raw)) return undefined;
-  const label = coerceAccessLabel(raw) ?? { classification: ACCESS_TOP_CLASSIFICATION };
-  const malformed = typeof raw === 'object' && raw !== null &&
+  const label = { ...(coerceAccessLabel(raw) ?? { classification: ACCESS_TOP_CLASSIFICATION }) };
+  if (label.classification !== undefined) {
+    label.classification = canonicalizeBuiltinToken(label.classification, CLASSIFICATION_RANK) as AccessClassification;
+  }
+  if (label.visibility !== undefined) {
+    label.visibility = canonicalizeBuiltinToken(label.visibility, VISIBILITY_RANK) as AccessVisibility;
+  }
+  const record = typeof raw === 'object' && raw !== null ? raw as Record<string, unknown> : undefined;
+  const malformedPolicyField = record !== undefined &&
     ['classification', 'visibility'].some((key) => {
-      const value = (raw as Record<string, unknown>)[key];
+      const value = record[key];
       return !isBlank(value) && typeof value !== 'string';
     });
+  const labels = record?.labels;
+  const malformedLabels = !isBlank(labels) && (
+    !Array.isArray(labels) || labels.some((value: unknown) => !isBlank(value) && typeof value !== 'string')
+  );
+  const sourcePolicyRef = record?.sourcePolicyRef;
+  const malformedSourcePolicyRef = !isBlank(sourcePolicyRef) &&
+    (typeof sourcePolicyRef !== 'object' || sourcePolicyRef === null || Array.isArray(sourcePolicyRef));
+  const hasUnknownNonblankKey = record !== undefined && Object.keys(record).some(
+    (key) => !['classification', 'visibility', 'labels', 'sourcePolicyRef'].includes(key) && !isBlank(record[key]),
+  );
+  const lacksReadableClassification = typeof label.classification !== 'string' || isBlank(label.classification);
+  const malformed = malformedPolicyField || malformedLabels || malformedSourcePolicyRef ||
+    (hasUnknownNonblankKey && lacksReadableClassification);
   if (malformed || [label.classification, label.visibility].some(
     (token) => token !== undefined && inheritedTokens.has(token.trim().toLowerCase()),
   )) {

@@ -29,6 +29,12 @@ describe('normalizeAccessLabel', () => {
     }
   });
 
+  it('fails closed on unknown nonblank keys without losing readable fields', () => {
+    const label = normalizeAccessLabel({ clasification: 'restricted', labels: ['pii'] });
+    assert.deepEqual(label, { classification: 'unknown', labels: ['pii'] });
+    assert.equal(isExcludedByDefault(label), true);
+  });
+
   it('trims, dedupes + sorts labels, and keeps only present fields', () => {
     assert.deepEqual(
       normalizeAccessLabel({
@@ -46,6 +52,9 @@ describe('normalizeAccessLabel', () => {
       { classification: ['restricted'], visibility: 'public' },
       { classification: 42, labels: ['pii'] },
       { classification: 'public', visibility: ['private'] },
+      { classification: 'public', labels: 'pii' },
+      { classification: 'public', labels: ['pii', 42] },
+      { classification: 'public', sourcePolicyRef: 'policy-1' },
       { visibility: true, sourcePolicyRef: { id: 'p1' } },
     ]) {
       const label = normalizeAccessLabel(raw);
@@ -95,6 +104,21 @@ describe('mergeAccessLabels — most-restrictive (never broaden)', () => {
       { classification: 'internal' },
     ]);
     assert.equal(merged.classification, 'restricted');
+  });
+
+  it('canonicalizes built-in token case before merging but preserves bespoke tokens', () => {
+    assert.deepEqual(
+      mergeAccessLabels(['PUBLIC', { classification: 'restricted' }]),
+      { classification: 'restricted' }
+    );
+    assert.deepEqual(
+      mergeAccessLabels([{ visibility: 'PUBLIC' }, { visibility: 'private' }]),
+      { visibility: 'private' }
+    );
+    assert.deepEqual(
+      normalizeAccessLabel({ classification: 'Bespoke', visibility: 'PartnerOnly' }),
+      { classification: 'Bespoke', visibility: 'PartnerOnly' }
+    );
   });
 
   it('treats unknown as more restrictive than restricted', () => {

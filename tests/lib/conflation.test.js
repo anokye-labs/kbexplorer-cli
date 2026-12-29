@@ -138,6 +138,28 @@ describe('conflateReferents — differentiated-from negative constraint', () => 
 });
 
 describe('conflateReferents — edges repoint onto the representative', () => {
+  it('does not let falsy malformed edge access bypass endpoint inheritance', () => {
+    for (const malformed of [false, 0]) {
+      for (const edges of [
+        [
+          { from: 'a', to: 'b', type: 'references' },
+          { from: 'a', to: 'b', type: 'references', access: malformed },
+        ],
+        [
+          { from: 'a', to: 'b', type: 'references', access: malformed },
+          { from: 'a', to: 'b', type: 'references' },
+        ],
+      ]) {
+        const input = { nodes: [node('a'), node('b')], edges };
+        const inputSnapshot = canonicalStringify(input);
+        const { graph } = conflateReferents(input);
+        assert.equal(graph.edges.length, 1);
+        assert.equal(graph.edges[0].access.classification, 'unknown');
+        assert.equal(canonicalStringify(input), inputSnapshot);
+      }
+    }
+  });
+
   it('normalizes explicit edge labels before skipping endpoint inheritance', () => {
     for (const access of ['restricted', ['restricted'], { classification: ['restricted'], visibility: 'public' }]) {
       const input = {
@@ -153,16 +175,20 @@ describe('conflateReferents — edges repoint onto the representative', () => {
   });
 
   it('dedupes separator-normalized fallback types with canonical relations', () => {
-    const { graph, stats } = conflateReferents({
+    const input = {
       nodes: [node('a'), node('b')],
       edges: [
         { from: 'a', to: 'b', type: 'derived_from', sourceRefs: [ref('one')] },
         { from: 'a', to: 'b', type: 'references', relation: 'derived', sourceRefs: [ref('two')] },
       ],
-    });
+    };
+    const inputSnapshot = canonicalStringify(input);
+    const { graph, stats } = conflateReferents(input);
     assert.equal(graph.edges.length, 1);
     assert.equal(stats.edgesDeduped, 1);
+    assert.equal(graph.edges[0].relation, 'derived');
     assert.deepEqual(graph.edges[0].sourceRefs, [ref('one'), ref('two')]);
+    assert.equal(canonicalStringify(input), inputSnapshot);
   });
 
   it('repoints edges from merged-away members, drops intra-referent self-loops, dedupes', () => {

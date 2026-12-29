@@ -62,6 +62,7 @@
 
 import {
   buildEdgeId,
+  mapRelation,
   type KBAccessLabel,
   type KBEdge,
   type KBGraph,
@@ -232,6 +233,15 @@ export function pickRepresentative(members: readonly ConflationNode[]): Conflati
 function edgeKey(edge: KBEdge): string {
   const relation = edge.relation ?? resolveRelation(edge.type).relation;
   return buildEdgeId(edge.from, relation, edge.to);
+}
+
+/** Add the canonical relation to a retained raw edge without mutating input. */
+function withResolvedRelation(edge: KBEdge): KBEdge {
+  if (edge.relation != null) return { ...edge };
+  const relation = resolveRelation(edge.type).relation;
+  return relation !== mapRelation(edge.type).relation
+    ? { ...edge, relation }
+    : { ...edge };
 }
 
 /** Final, stable edge comparator (mirrors the union-graph order). */
@@ -416,7 +426,7 @@ export function conflateReferents(graph: ConflationGraph, opts: ConflationOption
       edgesDropped++;
       continue;
     }
-    const repointed = { ...edge, from, to };
+    const repointed = withResolvedRelation({ ...edge, from, to });
     const key = edgeKey(repointed);
     const existing = edgeByKey.get(key);
     if (!existing) {
@@ -444,7 +454,7 @@ export function conflateReferents(graph: ConflationGraph, opts: ConflationOption
     }
     // Collapsing two edges into one must never broaden access: merge labels
     // most-restrictively.
-    if (repointed.access || existing.access) {
+    if (repointed.access != null || existing.access != null) {
       const mergedEdgeAccess = mergeAccessLabels([existing.access, repointed.access]);
       if (mergedEdgeAccess) existing.access = mergedEdgeAccess;
       else delete existing.access;

@@ -214,8 +214,8 @@ describe('normalizeExtraction: entities that share an id (#345)', () => {
 
   it('preserves Indic marks when they distinguish names', () => {
     const { warnings } = merge([
-      { type: 'person', name: 'राम' },
-      { type: 'person', name: 'रमा' },
+      { id: 'indic', type: 'person', name: 'राम' },
+      { id: 'indic', type: 'person', name: 'रमा' },
     ]);
     assert.equal(warnings.length, 1);
     assert.ok(warnings[0].includes('"राम", "रमा"'));
@@ -223,11 +223,76 @@ describe('normalizeExtraction: entities that share an id (#345)', () => {
 
   it('distinguishes symbol-only names', () => {
     const { warnings } = merge([
-      { type: 'project', name: '🚀' },
-      { type: 'project', name: '🔥' },
+      { id: 'symbols', type: 'project', name: '🚀' },
+      { id: 'symbols', type: 'project', name: '🔥' },
     ]);
     assert.equal(warnings.length, 1);
     assert.ok(warnings[0].includes('"🚀", "🔥"'));
+  });
+
+  it('preserves combining marks outside Latin letters', () => {
+    const { warnings } = merge([
+      { id: 'cyrillic', type: 'person', name: 'Йов' },
+      { id: 'cyrillic', type: 'person', name: 'Иов' },
+    ]);
+    assert.equal(warnings.length, 1);
+    assert.ok(warnings[0].includes('"Йов", "Иов"'));
+  });
+
+  it('tracks unnamed entities by their raw identities', () => {
+    const { nodes, warnings } = merge([
+      { type: 'person', id: '山田' },
+      { type: 'person', id: '佐藤' },
+    ]);
+    if (nodes.length === 1) {
+      assert.equal(warnings.length, 1);
+      assert.ok(warnings[0].includes('"山田", "佐藤"'));
+    } else {
+      assert.equal(nodes.length, 2);
+      assert.equal(warnings.length, 0);
+    }
+  });
+
+  it('warns once for mixed named and unnamed entities with colliding identities', () => {
+    const { nodes, warnings } = merge([
+      { type: 'person', id: '山田', name: '山田太郎' },
+      { type: 'person', id: '佐藤' },
+    ]);
+    if (nodes.length === 1) {
+      assert.equal(warnings.length, 1);
+      assert.ok(warnings[0].includes('"山田太郎", "佐藤"'));
+    } else {
+      assert.equal(nodes.length, 2);
+      assert.equal(warnings.length, 0);
+    }
+  });
+
+  it('stays quiet for a named and unnamed entity with the same explicit id', () => {
+    const { warnings } = merge([
+      { type: 'person', id: 'shared', name: 'Ana' },
+      { type: 'person', id: 'shared' },
+    ]);
+    assert.deepEqual(warnings, []);
+  });
+
+  it('stays quiet when a named identity and an unnamed id are the same', () => {
+    for (const entities of [
+      [{ type: 'person', name: 'Ada' }, { type: 'person', id: 'Ada' }],
+      [{ type: 'person', id: 'Ada' }, { type: 'person', label: 'Ada' }],
+    ]) {
+      const { nodes, warnings } = merge(entities);
+      assert.equal(nodes.length, 1);
+      assert.deepEqual(warnings, []);
+    }
+  });
+
+  it('falls back from an empty name to a nonblank label', () => {
+    const { warnings } = merge([
+      { id: 'label-fallback', type: 'person', name: '', label: 'Ana' },
+      { id: 'label-fallback', type: 'person', name: '', label: 'Ben' },
+    ]);
+    assert.equal(warnings.length, 1);
+    assert.ok(warnings[0].includes('"Ana", "Ben"'));
   });
 
   it('stays quiet when the entities are the same', () => {

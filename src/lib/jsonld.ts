@@ -147,6 +147,7 @@ interface BuildArtifactOptions {
   intermediate?: ExtractionIntermediate | null;
   context?: JsonLd['@context'];
   title?: string;
+  warn?: (message: string) => void;
 }
 
 interface Artifact {
@@ -235,12 +236,21 @@ function ldProperties(data: Record<string, unknown>): Record<string, Scalar> {
   return out;
 }
 
-/** Fold case, accents, spacing and punctuation, preserving script marks and symbols. */
-const foldName = (name: unknown): string =>
-  String(name).normalize('NFKD')
-    .replace(/[\u0300-\u036f]/g, '')
+/** Fold case, spacing, punctuation and Latin accents; preserve non-Latin marks and symbols. */
+const foldName = (name: unknown): string => {
+  let previous = '';
+  let folded = '';
+  for (const char of String(name).normalize('NFKD')) {
+    if (/[\u0300-\u036f]/u.test(char) && /\p{Script=Latin}/u.test(previous)) {
+      continue;
+    }
+    folded += char;
+    previous = char;
+  }
+  return folded
     .replace(/[^\p{L}\p{N}\p{M}\p{S}]+/gu, '')
     .toLowerCase();
+};
 
 /**
  * Normalize an extraction intermediate into nodes/edges/graph.
@@ -265,13 +275,18 @@ export function normalizeExtraction(
 
   // ── Entities → nodes (deterministic id assignment, dedupe by @id) ──
   const byId = new Map<string, ExtractedNode>(); // @id -> node
-  const namesById = new Map<string, Map<string, string>>(); // @id -> folded name -> name as written
+  const collisionLabelsById = new Map<string, Map<string, string>>(); // @id -> fold/key -> label as written
+  const namedKeysById = new Map<string, Set<string>>(); // @id -> identity keys used by named entities
+  const unnamedExplicitIdsById = new Map<string, Set<string>>(); // @id -> explicit ids used only by unnamed entities
   const aliasToId = new Map<string, string>(); // lower(name|id|@id) -> @id (for relationship resolution)
 
   for (const entity of entities) {
     const type = normalizeType(entity.type ?? entity['@type'] ?? 'entity');
-    const name = String(entity.name ?? entity.label ?? entity.id ?? 'unknown').trim() || 'unknown';
-    const key = entity.id != null && String(entity.id).trim() ? entity.id : name;
+    const rawName = entity.name != null ? String(entity.name).trim() : '';
+    const rawLabel = entity.label != null ? String(entity.label).trim() : '';
+    const rawId = entity.id != null ? String(entity.id).trim() : '';
+    const name = rawName || rawLabel || rawId || 'unknown';
+    const key = rawId || name;
     const id = buildId(type, key);
 
     const props = isRecord(entity.properties) ? entity.properties : {};
@@ -301,11 +316,18 @@ export function normalizeExtraction(
         ...(entityAccess ? { access: entityAccess } : {}),
       } satisfies ExtractedNode);
 
-    const written = entity.name ?? entity.label;
-    if (written != null && String(written).trim()) {
-      const names = namesById.get(id) ?? new Map<string, string>();
-      if (!names.has(foldName(written))) names.set(foldName(written), name);
-      namesById.set(id, names);
+    const written = rawName || rawLabel;
+    if (written) {
+      const labels = collisionLabelsById.get(id) ?? new Map<string, string>();
+      if (!labels.has(`name:${foldName(written)}`)) labels.set(`name:${foldName(written)}`, written);
+      collisionLabelsById.set(id, labels);
+      const namedKeys = namedKeysById.get(id) ?? new Set<string>();
+      namedKeys.add(key);
+      namedKeysById.set(id, namedKeys);
+    } else if (rawId) {
+      const unnamedIds = unnamedExplicitIdsById.get(id) ?? new Set<string>();
+      unnamedIds.add(rawId);
+      unnamedExplicitIdsById.set(id, unnamedIds);
     }
 
     // Merge data for duplicate ids (later props win), refresh jsonld scalars.
@@ -330,9 +352,18 @@ export function normalizeExtraction(
     }
   }
 
-  for (const [id, names] of namesById) {
-    if (names.size < 2) continue;
-    const list = [...names.values()].map((name) => `"${name}"`).join(', ');
+  for (const [id, unnamedIds] of unnamedExplicitIdsById) {
+    const namedKeys = namedKeysById.get(id);
+    for (const rawId of unnamedIds) {
+      if (namedKeys?.has(rawId)) continue;
+      const labels = collisionLabelsById.get(id) ?? new Map<string, string>();
+      if (!labels.has(`id:${rawId}`)) labels.set(`id:${rawId}`, rawId);
+      collisionLabelsById.set(id, labels);
+    }
+  }
+  for (const [id, labels] of collisionLabelsById) {
+    if (labels.size < 2) continue;
+    const list = [...labels.values()].map((label) => `"${label}"`).join(', ');
     warn(`⚠ ${sourceRef}: ${list} share the id ${id} and were merged into one entity. Give each its own id.`);
   }
 
@@ -396,14 +427,16 @@ export function normalizeExtraction(
  * @param {object}   options.intermediate   Extraction intermediate (embedded for reversibility).
  * @param {JsonLd['@context']} [options.context]
  * @param {string}   [options.title]
+ * @param {(message: string) => void} [options.warn] Receives collision warnings.
  * @returns {object} artifact
  */
 export function buildArtifact(options: BuildArtifactOptions = {}): Artifact {
-  const { source, intermediate, context = DEFAULT_CONTEXT, title } = options;
+  const { source, intermediate, context = DEFAULT_CONTEXT, title, warn } = options;
   if (!source || !source.path) throw new Error('buildArtifact requires source.path.');
   const { nodes, edges, graph } = normalizeExtraction(intermediate, {
     sourceRef: source.path,
     context,
+    warn,
   });
 
   return {
