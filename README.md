@@ -23,6 +23,7 @@ npm install -D @anokye-labs/kbx
 | `kbx generate` | Run content generation pipeline (architect → transform → writer) |
 | `kbx derive <source...>` | Extract JSON-LD entities from unstructured sources (.docx/.md/.txt) via Copilot |
 | `kbx scaffold <slug> --cluster <id>` | Create a single new content page with valid frontmatter |
+| `kbx search-index` | Build or check semantic search artifacts |
 | `kbx audit` | Schema/structural validation (duplicate ids, broken parents, cycles) — CI-grade |
 | `kbx affected <git-ref>` | Map a git diff to impacted content nodes via citations |
 | `kbx links` | Graph health report (orphans, weak clusters, coverage gaps) |
@@ -39,6 +40,27 @@ npm install -D @anokye-labs/kbx
 npx kbx init    # Interactive setup wizard
 npx kbx dev     # Launch the explorer
 ```
+
+### Search indexing
+
+Configure search indexing in `.kbx.json` (the legacy `.kbexplorer.json` is also
+supported):
+
+```json
+{
+  "search": {
+    "embedding": { "provider": "openai", "model": "text-embedding-3-small" },
+    "artifacts": { "dir": ".search" }
+  }
+}
+```
+
+Run `kbx search-index` to build artifacts, `kbx search-index --dry-run` to
+preview, or `kbx search-index --check` to check for drift without API calls.
+The `--provider`, `--model`, and `--dir` flags override these settings.
+`kbx search` uses the configured artifact directory and provider too; its
+`--dir` and `--provider` flags override them. The query model defaults to the
+indexed artifact's model and can be overridden with `--model`.
 
 ### Non-interactive setup (CI / scripted / no TTY)
 

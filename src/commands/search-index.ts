@@ -27,6 +27,7 @@ import type {
 import { parseSearchIndexArgs } from '../lib/args.ts';
 import { buildEngineGraph } from '../lib/engine-graph-builder.ts';
 import { DEFAULT_ACCESS_EXCLUSION, isExcludedByDefault } from '../lib/access-label.ts';
+import { readSourceRecord } from '../lib/source.ts';
 
 const DEFAULT_ARTIFACT_DIR = '.search';
 const DEFAULT_PROVIDER = 'openai';
@@ -134,6 +135,7 @@ function printHelp() {
 
   Reads content/, extracts SearchUnits from the knowledge graph, generates
   embeddings, and writes checked-in artifacts to the artifact directory.
+  Settings come from the search block in .kbx.json; flags take precedence.
 
   Options:
     --check               Drift gate: verify artifacts are fresh (no API calls)
@@ -156,9 +158,16 @@ export default async function searchIndex(args: string[] = []): Promise<void> {
   }
 
   const cwd = process.cwd();
-  const artifactDir = resolve(cwd, opts.dir || DEFAULT_ARTIFACT_DIR);
-  const providerName = opts.provider || DEFAULT_PROVIDER;
-  const modelName = opts.model || DEFAULT_MODEL;
+  const searchConfig = readSourceRecord(cwd)?.search as {
+    embedding?: { provider?: unknown; model?: unknown };
+    artifacts?: { dir?: unknown };
+  } | undefined;
+  const configuredDir = searchConfig?.artifacts?.dir;
+  const configuredProvider = searchConfig?.embedding?.provider;
+  const configuredModel = searchConfig?.embedding?.model;
+  const artifactDir = resolve(cwd, opts.dir || (typeof configuredDir === 'string' && configuredDir) || DEFAULT_ARTIFACT_DIR);
+  const providerName = opts.provider || (typeof configuredProvider === 'string' && configuredProvider) || DEFAULT_PROVIDER;
+  const modelName = opts.model || (typeof configuredModel === 'string' && configuredModel) || DEFAULT_MODEL;
 
   // Build the graph via the engine-backed pipeline so search-index uses the
   // same KBGraph shape as the SPA and the affordance layer.
