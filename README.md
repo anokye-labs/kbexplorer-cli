@@ -270,6 +270,12 @@ When a base is set the CLI sends `Authorization: token <token>` where `<token>` 
 | 2 | `GH_TOKEN` env var |
 | 3 | Anonymous (no header sent) |
 
+For `kbx manifest --repo` and `--augment`, `KBX_GH_API_BASE` (or the
+`KBEXPLORER_GH_API_BASE` compatibility alias) is forwarded to the engine. On
+alternate hosts, only the explicitly configured `KBX_GH_TOKEN` is forwarded;
+`GITHUB_TOKEN` and `GH_TOKEN` are retained for the default `api.github.com`
+host and are not sent to custom API bases.
+
 ### Repo-local config
 
 Add `ghApiBase` alongside the existing template-source fields in `.kbx.json`:

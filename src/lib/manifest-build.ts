@@ -75,6 +75,25 @@ export interface BuildRepoManifestOptions {
   branch?: string;
 }
 
+function githubApiEnv(): Record<string, string> | undefined {
+  const apiBase = process.env.KBX_GH_API_BASE ?? process.env.KBEXPLORER_GH_API_BASE;
+  const isDefaultApi = !apiBase || (() => {
+    try {
+      return new URL(apiBase).origin === 'https://api.github.com';
+    } catch {
+      return false;
+    }
+  })();
+  const token = isDefaultApi
+    ? process.env.GITHUB_TOKEN ?? process.env.GH_TOKEN
+    : process.env.KBX_GH_TOKEN;
+  const env = {
+    ...(apiBase ? { VITE_GH_API_BASE: apiBase } : {}),
+    ...(token ? { GITHUB_TOKEN: token } : {}),
+  };
+  return Object.keys(env).length > 0 ? env : undefined;
+}
+
 /**
  * Build a `RepoManifest` for `cwd` via the engine's `buildManifest()` producer.
  *
@@ -86,12 +105,14 @@ export interface BuildRepoManifestOptions {
  * Remote mode (`options.repo` set): constructs a `GitHubApiSource`, mirroring
  * the `--repo owner/name` convention already used by `kbx explore`. The
  * constructor is called with the `'full'` preset and an injected `EngineEnv`
- * carrying `GITHUB_TOKEN`/`GH_TOKEN` when present, because `GitHubApiSource`
+ * carrying the configured API base and appropriate token, because `GitHubApiSource`
  * only fetches commits under the `'full'` preset (the default `'standard'`
  * preset omits them, and the old generator shipped 50 commits) and the engine's
- * `ghFetch` reads `GITHUB_TOKEN ?? GH_TOKEN` from that injected environment.
- * When no token is set, `env` stays `undefined` and the build remains
- * unauthenticated (still works for public repos, just rate-limited).
+ * `ghFetch` reads `VITE_GH_API_BASE` and `GITHUB_TOKEN ?? GH_TOKEN` from that
+ * injected environment. Standard GitHub credentials are never forwarded to
+ * alternate API bases; those require the explicit `KBX_GH_TOKEN`. Without a
+ * token the request remains unauthenticated (still works for public repos,
+ * just rate-limited).
  * `configRaw` is left `undefined` in this mode — a remote caller has no local
  * file to read and the engine's `GitHubApiSource` does not expose raw config
  * text.
@@ -105,12 +126,10 @@ export async function buildRepoManifest(
     if (!owner || !repo) {
       throw new Error('repo must be in owner/name form');
     }
-    const token = process.env.GITHUB_TOKEN ?? process.env.GH_TOKEN;
-    const env = token ? { GITHUB_TOKEN: token } : undefined;
     const source = new manifestBuildDeps.GitHubApiSource(
       { owner, repo, path: 'content', branch: options.branch ?? 'main' },
       'full',
-      env,
+      githubApiEnv(),
     );
     return manifestBuildDeps.buildManifest(source, { generatedAt: options.generatedAt });
   }
@@ -132,7 +151,7 @@ export async function buildRepoManifest(
     const augmentFrom = new manifestBuildDeps.GitHubApiSource(
       { owner, repo, path: 'content', branch: options.branch ?? 'main' },
       'full',
-      { GITHUB_TOKEN: process.env.GITHUB_TOKEN ?? process.env.GH_TOKEN },
+      githubApiEnv(),
     );
     return manifestBuildDeps.buildManifest(source, { configRaw, generatedAt: options.generatedAt, augmentFrom });
   }
