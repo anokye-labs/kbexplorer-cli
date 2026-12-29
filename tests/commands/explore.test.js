@@ -22,10 +22,10 @@ function ensureBuild() {
   assert.equal(result.status, 0, result.stdout + result.stderr);
 }
 
-function runExplore(args = []) {
+function runExplore(args = [], cwd = ROOT) {
   ensureBuild();
   return spawnSync(process.execPath, [CLI, 'explore', ...args], {
-    cwd: ROOT,
+    cwd,
     encoding: 'utf8',
   });
 }
@@ -64,5 +64,28 @@ describe('explore command (end-to-end fixture CLI)', () => {
     assert.equal(result.status, 0, result.stdout + result.stderr);
     const payload = JSON.parse(result.stdout);
     assert.deepEqual(normalizeShow(payload), EXPECTED_SHOW);
+  });
+
+  it('honours the argument in the command-first form', () => {
+    const result = runExplore(['show', 'guide', '--json'], FIXTURE_ROOT);
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.equal(JSON.parse(result.stdout).node.id, 'guide');
+    const search = runExplore(['search', 'guide', '--json'], FIXTURE_ROOT);
+    assert.equal(search.status, 0, search.stdout + search.stderr);
+    assert.equal(JSON.parse(search.stdout).query, 'guide');
+  });
+
+  it('fails on an unknown node instead of showing the current one', () => {
+    for (const command of ['show', 'go', 'pack']) {
+      const result = runExplore([FIXTURE_ROOT, command, 'nosuch', '--json']);
+      assert.equal(result.status, 1, command + result.stdout + result.stderr);
+      assert.match(result.stdout + result.stderr, /Unknown node: nosuch/);
+    }
+  });
+
+  it('fails on a source path that does not exist', () => {
+    const result = runExplore(['nosuchdir', 'ls', '--json']);
+    assert.equal(result.status, 1, result.stdout + result.stderr);
+    assert.match(result.stdout + result.stderr, /Source not found: nosuchdir/);
   });
 });
