@@ -62,6 +62,9 @@ Run `kbx search-index` to build artifacts, `kbx search-index --dry-run` to
 preview, or `kbx search-index --check` to check for drift without API calls.
 The `--provider`, `--model`, and `--dir` flags override these settings.
 Use `--provider lexical` to build a local BM25 index without embedding API calls.
+Use the same provider when querying it, for example
+`kbx search "audit" --provider lexical`. BM25 scores are not percentages;
+`--min-score` uses the raw BM25 score for lexical queries.
 `kbx search` uses the configured artifact directory and provider too; its
 `--dir` and `--provider` flags override them. The query model defaults to the
 indexed artifact's model and can be overridden with `--model`.

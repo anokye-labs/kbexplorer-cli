@@ -60,6 +60,37 @@ function runSearch(dir, ...args) {
 }
 
 describe('search project configuration', () => {
+  it('builds and queries lexical artifacts without embeddings', () => withProject((dir) => {
+    writeFileSync(join(dir, '.kbx.json'), JSON.stringify({
+      search: { embedding: { provider: 'lexical' }, artifacts: { dir: 'indexes' } },
+    }));
+    const build = runIndex(dir);
+    assert.equal(build.status, 0, build.stderr);
+    const search = runSearch(dir, 'searchable', '--json');
+    assert.equal(search.status, 0, search.stderr);
+    const results = JSON.parse(search.stdout).results;
+    assert.equal(results[0].nodeId, 'page');
+    assert.ok(results[0].score > 0);
+    assert.deepEqual(JSON.parse(runSearch(dir, 'absentword', '--json').stdout).results, []);
+    assert.match(runSearch(dir, 'searchable', '--format', 'table').stdout, /BM25/);
+    const overridden = runSearch(dir, 'searchable', '--provider', 'lexical', '--json', '--cluster', 'x');
+    assert.equal(JSON.parse(overridden.stdout).results[0].nodeId, 'page');
+    assert.deepEqual(JSON.parse(runSearch(dir, 'searchable', '--json', '--cluster', 'other').stdout).results, []);
+    const mismatch = runSearch(dir, 'searchable', '--provider', 'openai');
+    assert.equal(mismatch.status, 1);
+    assert.match(mismatch.stderr, /do not match the selected provider/);
+
+    rmSync(join(dir, 'indexes', 'lexical-index.json'));
+    const missing = runSearch(dir, 'searchable', '--json');
+    assert.equal(missing.status, 1);
+    assert.match(missing.stderr, /lexical.*index/i);
+    assert.match(missing.stderr, /search-index --provider lexical/);
+    writeFileSync(join(dir, 'indexes', 'lexical-index.json'), '{');
+    const malformed = runSearch(dir, 'searchable');
+    assert.equal(malformed.status, 1);
+    assert.match(malformed.stderr, /lexical.*unreadable/i);
+  }));
+
   it('queries configured artifacts and respects provider overrides in process', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'kbx-search-query-'));
     const cwd = process.cwd();

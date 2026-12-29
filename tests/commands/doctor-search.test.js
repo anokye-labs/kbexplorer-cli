@@ -128,6 +128,21 @@ describe('doctor search readiness', () => {
     assert.match(checks.find((check) => check.id === 'search.freshness').message, /kbx search-index --provider lexical/);
   }));
 
+  it('warns when the configured provider and artifact type disagree', async () => withProject(async (cwd) => {
+    const dir = join(cwd, 'indexes');
+    await writeIndex(cwd, dir, 'lexical');
+    config(cwd, { embedding: { provider: 'openai' }, artifacts: { dir: 'indexes' } });
+    let checks = await checkSearch({ cwd, env: {}, offline: true });
+    assert.equal(status(checks, 'search.freshness'), 'warn');
+    assert.match(checks.find((check) => check.id === 'search.freshness').message, /kbx search-index`/);
+
+    await writeIndex(cwd, dir);
+    config(cwd, { embedding: { provider: 'lexical' }, artifacts: { dir: 'indexes' } });
+    checks = await checkSearch({ cwd, env: {}, offline: true });
+    assert.equal(status(checks, 'search.freshness'), 'warn');
+    assert.match(checks.find((check) => check.id === 'search.freshness').message, /kbx search-index --provider lexical/);
+  }));
+
   it('checks provider availability, legacy config and offline behavior', async () => withProject(async (cwd) => {
     config(cwd, { embedding: { provider: 'lexical' } }, '.kbexplorer.json');
     let checks = await checkSearch({ cwd, env: {}, offline: false });

@@ -1,7 +1,7 @@
 /**
- * kbx search — Semantic search over the knowledge graph.
+ * kbx search — Search over the knowledge graph.
  *
- * Loads checked-in search artifacts and runs a cosine similarity query.
+ * Loads checked-in search artifacts and runs a vector or lexical query.
  * Returns kbx-native results: node IDs, titles, clusters, paths,
  * snippets, scores, and graph context.
  *
@@ -21,11 +21,11 @@ const DEFAULT_LIMIT = 5;
 
 function printHelp() {
   console.log(`
-  kbx search — Semantic search over the knowledge graph
+  kbx search — Search over the knowledge graph
 
   Usage: kbx search <query> [options]
 
-  Loads checked-in search artifacts and runs a cosine similarity query.
+  Loads checked-in search artifacts and runs a vector or lexical query.
   Directory and provider settings come from .kbx.json; flags take precedence.
 
   Arguments:
@@ -35,7 +35,7 @@ function printHelp() {
     --limit <n>           Max results (default: ${DEFAULT_LIMIT})
     --cluster <id>        Filter by cluster
     --entity-type <type>  Filter by entity type
-    --min-score <n>       Minimum cosine similarity (0..1)
+    --min-score <n>       Minimum score (cosine similarity or BM25 score)
     --dir <path>          Artifact directory (default: ${DEFAULT_ARTIFACT_DIR})
     --provider <name>     Embedding provider (default: openai)
     --model <id>          Embedding model (must match indexed model)
@@ -45,8 +45,8 @@ function printHelp() {
 `);
 }
 
-function formatScore(score: number): string {
-  return (score * 100).toFixed(1) + '%';
+function formatScore(score: number, lexical: boolean): string {
+  return lexical ? score.toFixed(3) : (score * 100).toFixed(1) + '%';
 }
 
 export default async function search(args: string[] = []): Promise<void> {
@@ -85,7 +85,7 @@ export default async function search(args: string[] = []): Promise<void> {
     process.exit(1);
   }
 
-  const { readArtifacts, createSearchEngine, getProvider } = searchMod;
+  const { readArtifacts, readLexicalArtifacts, createLexicalSearchEngine, createSearchEngine, getProvider } = searchMod;
 
   // Load artifacts
   const artifact = readArtifacts(artifactDir);
@@ -98,20 +98,40 @@ export default async function search(args: string[] = []): Promise<void> {
 
   // Resolve provider (must match what was used for indexing)
   const providerName = opts.provider || (typeof configuredProvider === 'string' && configuredProvider) || 'openai';
-  const modelName = opts.model || artifact.meta.model;
-  let provider;
-  try {
-    provider = getProvider(providerName, {
-      model: modelName,
-      dimensions: artifact.meta.dimensions,
-    });
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    console.error(`✗ ${message}`);
+  const lexical = providerName === 'lexical';
+  if (lexical !== (artifact.meta.providerType === 'lexical')) {
+    console.error(`✗ Search artifacts do not match the selected provider. Run \`kbx search-index${lexical ? ' --provider lexical' : ''}\` to rebuild them.`);
     process.exit(1);
   }
 
-  const engine = createSearchEngine(artifact, provider);
+  let engine;
+  if (lexical) {
+    let lexicalArtifact;
+    try {
+      lexicalArtifact = readLexicalArtifacts(artifactDir);
+    } catch {
+      console.error('✗ Lexical search index is unreadable. Run `kbx search-index --provider lexical` to rebuild it.');
+      process.exit(1);
+    }
+    if (!lexicalArtifact) {
+      console.error('✗ Lexical search index is missing. Run `kbx search-index --provider lexical` to rebuild it.');
+      process.exit(1);
+    }
+    engine = createLexicalSearchEngine(lexicalArtifact.units, lexicalArtifact.index);
+  } else {
+    let provider;
+    try {
+      provider = getProvider(providerName, {
+        model: opts.model || artifact.meta.model,
+        dimensions: artifact.meta.dimensions,
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      console.error(`✗ ${message}`);
+      process.exit(1);
+    }
+    engine = createSearchEngine(artifact, provider);
+  }
   const results = await engine.search(opts.query, {
     limit: opts.limit ?? DEFAULT_LIMIT,
     cluster: opts.cluster ?? undefined,
@@ -136,9 +156,9 @@ export default async function search(args: string[] = []): Promise<void> {
 
   if (opts.format === 'table') {
     const rows = [
-      ['Title', 'Score', 'Cluster', 'Snippet'],
+      ['Title', lexical ? 'BM25' : 'Score', 'Cluster', 'Snippet'],
       ...results.map((r) => [
-        r.title, formatScore(r.score), r.cluster,
+        r.title, formatScore(r.score, lexical), r.cluster,
         (r.snippet || '').replace(/\s+/g, ' ').trim(),
       ]),
     ];
@@ -153,8 +173,8 @@ export default async function search(args: string[] = []): Promise<void> {
   for (let i = 0; i < results.length; i++) {
     const r = results[i];
     const rank = `${i + 1}.`;
-    const score = formatScore(r.score);
-    console.log(`  ${rank} ${r.title}  [${score}]  cluster:${r.cluster}`);
+    const score = formatScore(r.score, lexical);
+    console.log(`  ${rank} ${r.title}  [${lexical ? 'BM25 ' : ''}${score}]  cluster:${r.cluster}`);
     if (r.path) console.log(`     ${r.path}`);
     if (r.snippet) {
       const snippet = r.snippet.length > 120 ? r.snippet.slice(0, 120) + '...' : r.snippet;

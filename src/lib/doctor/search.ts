@@ -47,7 +47,8 @@ export async function checkSearch({ cwd, env, offline }: {
   const dir = typeof search.artifacts?.dir === 'string' && search.artifacts.dir
     ? search.artifacts.dir : '.search';
   const artifactDir = resolve(cwd, dir);
-  const lexicalConfigured = search.embedding?.provider === 'lexical';
+  const provider = typeof search.embedding?.provider === 'string' && search.embedding.provider || 'openai';
+  const lexicalConfigured = provider === 'lexical';
   const checks: Check[] = [{ id: 'search.config', status: 'pass', message: 'Search is configured.' }];
   let artifactModel: unknown;
 
@@ -58,14 +59,15 @@ export async function checkSearch({ cwd, env, offline }: {
       checks.push({ id: 'search.artifacts', status: 'warn', message: `Search artifacts missing in ${dir}; run \`${command}\`.` });
     } else {
       artifactModel = artifact.meta.model;
-      const lexicalRequired = search.embedding?.provider === 'lexical' || artifact.meta.providerType === 'lexical';
+      const lexicalRequired = artifact.meta.providerType === 'lexical';
+      const providerMatches = lexicalConfigured === lexicalRequired;
       let lexicalIndexFresh = true;
       if (lexicalRequired) {
         try {
           const lexicalArtifact = readLexicalArtifacts(artifactDir);
           if (!lexicalArtifact) {
             lexicalIndexFresh = false;
-            checks.push({ id: 'search.artifacts', status: 'warn', message: `Lexical search index missing in ${dir}; run \`kbx search-index --provider lexical\`.` });
+            checks.push({ id: 'search.artifacts', status: 'warn', message: `Lexical search index missing in ${dir}; run \`kbx search-index${lexicalConfigured ? ' --provider lexical' : ''}\`.` });
           } else {
             const index = lexicalArtifact.index;
             lexicalIndexFresh = Number.isFinite(index.k1)
@@ -78,7 +80,7 @@ export async function checkSearch({ cwd, env, offline }: {
           }
         } catch {
           lexicalIndexFresh = false;
-          checks.push({ id: 'search.artifacts', status: 'warn', message: `Lexical search index in ${dir} is unreadable; run \`kbx search-index --provider lexical\`.` });
+          checks.push({ id: 'search.artifacts', status: 'warn', message: `Lexical search index in ${dir} is unreadable; run \`kbx search-index${lexicalConfigured ? ' --provider lexical' : ''}\`.` });
         }
       } else {
         checks.push({ id: 'search.artifacts', status: 'pass', message: `Search artifacts found in ${dir}.` });
@@ -90,13 +92,14 @@ export async function checkSearch({ cwd, env, offline }: {
         const fresh = checkDrift(artifactDir, graph).fresh
           && meta.engineNodeIdSetHash === projection.engineNodeIdSetHash
           && JSON.stringify(meta.projection ?? null) === JSON.stringify(projection.projection)
-          && lexicalIndexFresh;
+          && lexicalIndexFresh
+          && providerMatches;
         checks.push(fresh
           ? { id: 'search.freshness', status: 'pass', message: 'Search artifacts are up to date.' }
           : {
             id: 'search.freshness',
             status: 'warn',
-            message: `Search artifacts are stale; run \`kbx search-index${lexicalRequired ? ' --provider lexical' : ''}\`.`,
+            message: `Search artifacts are ${providerMatches ? 'stale' : 'incompatible with the configured provider'}; run \`kbx search-index${lexicalConfigured ? ' --provider lexical' : ''}\`.`,
           });
       } catch {
         checks.push({ id: 'search.freshness', status: 'warn', message: 'Could not verify search artifact freshness; run `kbx search-index --check`.' });
@@ -106,7 +109,6 @@ export async function checkSearch({ cwd, env, offline }: {
     checks.push({ id: 'search.artifacts', status: 'warn', message: `Search artifacts in ${dir} are unreadable; run \`kbx search-index\`.` });
   }
 
-  const provider = typeof search.embedding?.provider === 'string' && search.embedding.provider || 'openai';
   const model = (typeof search.embedding?.model === 'string' && search.embedding.model)
     || (typeof artifactModel === 'string' && artifactModel)
     || 'text-embedding-3-small';
