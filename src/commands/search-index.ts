@@ -287,7 +287,10 @@ export default async function searchIndex(args: string[] = []): Promise<void> {
       if (result.staleUnits.length > 0) {
         console.error(`  Stale units: ${result.staleUnits.join(', ')}`);
       }
-      console.error(`\n  Run \`kbx search-index\` to update.`);
+      const rebuildLexical = providerName === 'lexical'
+        || (!opts.provider && !(typeof configuredProvider === 'string' && configuredProvider)
+          && previousMeta.providerType === 'lexical');
+      console.error(`\n  Run \`kbx search-index${rebuildLexical ? ' --provider lexical' : ''}\` to update.`);
     }
 
     process.exit(fresh ? 0 : 1);

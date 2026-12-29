@@ -350,6 +350,23 @@ describe('search-index project configuration', () => {
     assert.ok(existsSync(lexicalIndexPath));
     assert.equal(JSON.parse(runIndex(dir, '--check', '--json').stdout).fresh, true);
   }));
+
+  it('recommends a lexical rebuild for an index created with a provider override', () => withProject((dir) => {
+    const build = runIndex(dir, '--provider', 'lexical');
+    assert.equal(build.status, 0, build.stderr);
+    rmSync(join(dir, '.search', 'lexical-index.json'));
+    const check = runIndex(dir, '--check');
+    assert.equal(check.status, 1);
+    assert.match(check.stderr, /Run `kbx search-index --provider lexical` to update/);
+    writeFileSync(join(dir, '.kbx.json'), JSON.stringify({ search: { embedding: { provider: 'openai' } } }));
+    const switched = runIndex(dir, '--check');
+    assert.equal(switched.status, 1);
+    assert.match(switched.stderr, /Run `kbx search-index` to update/);
+    rmSync(join(dir, '.kbx.json'));
+    const rebuild = runIndex(dir, '--provider', 'lexical');
+    assert.equal(rebuild.status, 0, rebuild.stderr);
+    assert.equal(runIndex(dir, '--check').status, 0);
+  }));
 });
 
 describe('search-index projection metadata', () => {

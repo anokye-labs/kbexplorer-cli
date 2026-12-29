@@ -49,6 +49,7 @@ export async function checkSearch({ cwd, env, offline }: {
   const artifactDir = resolve(cwd, dir);
   const lexicalConfigured = search.embedding?.provider === 'lexical';
   const checks: Check[] = [{ id: 'search.config', status: 'pass', message: 'Search is configured.' }];
+  let artifactModel: unknown;
 
   try {
     const artifact = readArtifacts(artifactDir);
@@ -56,6 +57,7 @@ export async function checkSearch({ cwd, env, offline }: {
       const command = lexicalConfigured ? 'kbx search-index --provider lexical' : 'kbx search-index';
       checks.push({ id: 'search.artifacts', status: 'warn', message: `Search artifacts missing in ${dir}; run \`${command}\`.` });
     } else {
+      artifactModel = artifact.meta.model;
       const lexicalRequired = search.embedding?.provider === 'lexical' || artifact.meta.providerType === 'lexical';
       let lexicalIndexFresh = true;
       if (lexicalRequired) {
@@ -105,7 +107,9 @@ export async function checkSearch({ cwd, env, offline }: {
   }
 
   const provider = typeof search.embedding?.provider === 'string' && search.embedding.provider || 'openai';
-  const model = typeof search.embedding?.model === 'string' && search.embedding.model || 'text-embedding-3-small';
+  const model = (typeof search.embedding?.model === 'string' && search.embedding.model)
+    || (typeof artifactModel === 'string' && artifactModel)
+    || 'text-embedding-3-small';
   if (offline) {
     checks.push({ id: 'search.provider', status: 'warn', message: 'Embedding provider check skipped in offline mode.' });
   } else {

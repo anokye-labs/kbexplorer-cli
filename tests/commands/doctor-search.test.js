@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { createServer } from 'node:http';
 import {
   buildLexicalIndex,
@@ -136,6 +137,41 @@ describe('doctor search readiness', () => {
     assert.equal(status(checks, 'search.provider'), 'warn');
     checks = await checkSearch({ cwd, env: {}, offline: true });
     assert.match(checks.find((c) => c.id === 'search.provider').message, /offline/i);
+  }));
+
+  it('probes the configured model or falls back to the artifact model', async () => withProject(async (cwd) => {
+    const dir = join(cwd, 'indexes');
+    await writeIndex(cwd, dir);
+    const probeFile = join(cwd, 'probed-model.json');
+    const preload = join(cwd, 'mock-fetch.mjs');
+    writeFileSync(preload, `
+      import { writeFileSync } from 'node:fs';
+      globalThis.fetch = async (_url, options) => {
+        writeFileSync(process.env.PROBE_FILE, JSON.parse(options.body).model);
+        return new Response(JSON.stringify({ data: [{ index: 0, embedding: [1, 0] }] }));
+      };
+    `);
+    const env = {
+      ...process.env,
+      OPENAI_API_KEY: 'test-key',
+      NODE_OPTIONS: `--import=${pathToFileURL(preload).href}`,
+      PROBE_FILE: probeFile,
+    };
+    config(cwd, { embedding: { provider: 'openai' }, artifacts: { dir: 'indexes' } });
+    let checks = await checkSearch({ cwd, env, offline: false });
+    assert.equal(status(checks, 'search.provider'), 'pass');
+    assert.equal(readFileSync(probeFile, 'utf8'), 'test');
+
+    config(cwd, { embedding: { provider: 'openai', model: 'configured-model' }, artifacts: { dir: 'indexes' } });
+    checks = await checkSearch({ cwd, env, offline: false });
+    assert.equal(status(checks, 'search.provider'), 'pass');
+    assert.equal(readFileSync(probeFile, 'utf8'), 'configured-model');
+
+    rmSync(dir, { recursive: true });
+    config(cwd, { embedding: { provider: 'openai' }, artifacts: { dir: 'indexes' } });
+    checks = await checkSearch({ cwd, env, offline: false });
+    assert.equal(status(checks, 'search.provider'), 'pass');
+    assert.equal(readFileSync(probeFile, 'utf8'), 'text-embedding-3-small');
   }));
 
   it('checks an optional service health endpoint and handles failures', async () => withProject(async (cwd) => {
