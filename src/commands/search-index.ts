@@ -226,6 +226,8 @@ export default async function searchIndex(args: string[] = []): Promise<void> {
     const previousMeta: ProjectionAwareMeta = previousArtifact?.meta ?? {};
     const nodeHashMatch = previousMeta.engineNodeIdSetHash === projectionMeta.engineNodeIdSetHash;
     const projectionMatch = JSON.stringify(previousMeta.projection ?? null) === JSON.stringify(projectionMeta.projection);
+    const providerMatch = Boolean(previousArtifact)
+      && (providerName === 'lexical') === (previousMeta.providerType === 'lexical');
     const lexicalRequired = providerName === 'lexical' || previousMeta.providerType === 'lexical';
     let lexicalIndexMatch: boolean | undefined;
     if (lexicalRequired) {
@@ -246,7 +248,7 @@ export default async function searchIndex(args: string[] = []): Promise<void> {
         lexicalIndexMatch = false;
       }
     }
-    const fresh = Boolean(result.fresh && nodeHashMatch && projectionMatch && lexicalIndexMatch !== false);
+    const fresh = Boolean(result.fresh && nodeHashMatch && projectionMatch && providerMatch && lexicalIndexMatch !== false);
     const relDir = relative(cwd, artifactDir);
     const payload = {
       ...result,
@@ -257,6 +259,7 @@ export default async function searchIndex(args: string[] = []): Promise<void> {
       previousProjection: previousMeta.projection,
       nodeHashMatch,
       projectionMatch,
+      providerMatch,
       ...(lexicalRequired ? { lexicalIndexMatch } : {}),
     };
 
@@ -275,6 +278,9 @@ export default async function searchIndex(args: string[] = []): Promise<void> {
       if (!projectionMatch) {
         console.error(`  Projection metadata mismatch (access exclusion / unit-less node kinds changed).`);
       }
+      if (!providerMatch && previousArtifact) {
+        console.error(`  Artifact type does not match the selected provider.`);
+      }
       if (lexicalRequired && !lexicalIndexMatch) {
         console.error(`  Lexical BM25 index is missing, unreadable, or stale.`);
       }
@@ -287,10 +293,10 @@ export default async function searchIndex(args: string[] = []): Promise<void> {
       if (result.staleUnits.length > 0) {
         console.error(`  Stale units: ${result.staleUnits.join(', ')}`);
       }
-      const rebuildLexical = providerName === 'lexical'
-        || (!opts.provider && !(typeof configuredProvider === 'string' && configuredProvider)
-          && previousMeta.providerType === 'lexical');
-      console.error(`\n  Run \`kbx search-index${rebuildLexical ? ' --provider lexical' : ''}\` to update.`);
+      const providerArg = opts.provider
+        ? ` --provider ${/^[a-zA-Z0-9._-]+$/.test(opts.provider) ? opts.provider : JSON.stringify(opts.provider)}`
+        : providerName === 'lexical' ? ' --provider lexical' : '';
+      console.error(`\n  Run \`kbx search-index${providerArg}\` to update.`);
     }
 
     process.exit(fresh ? 0 : 1);
@@ -300,7 +306,6 @@ export default async function searchIndex(args: string[] = []): Promise<void> {
   // ── Build mode ──
   const units = extractSearchUnits(graph);
   const contentHash = computeContentHash(graph);
-  const previousArtifact = readArtifacts(artifactDir);
   const relDir = relative(cwd, artifactDir);
 
   console.log(`Building search index...`);
@@ -322,6 +327,7 @@ export default async function searchIndex(args: string[] = []): Promise<void> {
     return;
   }
 
+  const previousArtifact = readArtifacts(artifactDir);
   let provider;
   try {
     provider = getProvider(providerName, { model: modelName });

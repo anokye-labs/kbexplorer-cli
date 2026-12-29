@@ -106,7 +106,7 @@ export async function checkSearch({ cwd, env, offline }: {
       }
     }
   } catch {
-    checks.push({ id: 'search.artifacts', status: 'warn', message: `Search artifacts in ${dir} are unreadable; run \`kbx search-index\`.` });
+    checks.push({ id: 'search.artifacts', status: 'warn', message: `Search artifacts in ${dir} are unreadable; run \`kbx search-index${lexicalConfigured ? ' --provider lexical' : ''}\`.` });
   }
 
   const model = (typeof search.embedding?.model === 'string' && search.embedding.model)

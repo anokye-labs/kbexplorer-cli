@@ -73,6 +73,15 @@ describe('doctor search readiness', () => {
     assert.equal(status(checks, 'search.artifacts'), 'warn');
   }));
 
+  it('recommends a lexical rebuild when core metadata is unreadable', async () => withProject(async (cwd) => {
+    config(cwd, { embedding: { provider: 'lexical' }, artifacts: { dir: 'indexes' } });
+    await writeIndex(cwd, join(cwd, 'indexes'), 'lexical');
+    writeFileSync(join(cwd, 'indexes', 'index-meta.json'), '{');
+    const checks = await checkSearch({ cwd, env: {}, offline: true });
+    assert.equal(status(checks, 'search.artifacts'), 'warn');
+    assert.match(checks.find((check) => check.id === 'search.artifacts').message, /kbx search-index --provider lexical/);
+  }));
+
   it('uses the same freshness rules as search-index including projection drift', async () => withProject(async (cwd) => {
     config(cwd, { embedding: { provider: 'lexical' }, artifacts: { dir: 'indexes' } });
     await writeIndex(cwd, join(cwd, 'indexes'), 'lexical');
