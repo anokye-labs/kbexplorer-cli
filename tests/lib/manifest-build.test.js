@@ -1,5 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { buildRepoManifest, manifestBuildDeps } from '../../src/lib/manifest-build.ts';
 
 const API_ENV_KEYS = ['KBX_GH_API_BASE', 'KBEXPLORER_GH_API_BASE', 'KBX_GH_TOKEN', 'GITHUB_TOKEN', 'GH_TOKEN'];
 
@@ -21,8 +22,6 @@ describe('buildRepoManifest remote wiring', () => {
   it('passes the full preset and token env to GitHubApiSource', async () => {
     // This Node runtime does not expose node:test's mock.module API, so the test
     // uses the thin manifest-build dependency seam exported for this purpose.
-    const mod = await import(new URL('../../src/lib/manifest-build.ts?test=' + Date.now(), import.meta.url).href);
-    const { buildRepoManifest, manifestBuildDeps } = mod;
     const captured = [];
     const originalDeps = {
       buildManifest: manifestBuildDeps.buildManifest,
@@ -59,8 +58,6 @@ describe('buildRepoManifest remote wiring', () => {
   });
 
   it('supports unauthenticated and alternate API bases without forwarding GitHub credentials', async () => {
-    const mod = await import(new URL('../../src/lib/manifest-build.ts?test=' + Date.now(), import.meta.url).href);
-    const { buildRepoManifest, manifestBuildDeps } = mod;
     const captured = [];
     const originalDeps = {
       buildManifest: manifestBuildDeps.buildManifest,
@@ -121,6 +118,32 @@ describe('buildRepoManifest remote wiring', () => {
         GH_TOKEN: 'github-fallback',
       }, () => buildRepoManifest('/tmp', { repo: 'octo/demo' }));
       assert.deepStrictEqual(captured[6][2], { GITHUB_TOKEN: 'github-fallback' });
+
+      await withApiEnv({
+        KBX_GH_API_BASE: 'https://api.github.com.evil.example///',
+        KBEXPLORER_GH_API_BASE: 'https://api.github.com',
+        GITHUB_TOKEN: 'github-token',
+        GH_TOKEN: 'github-fallback',
+      }, () => buildRepoManifest('/tmp', { repo: 'octo/demo' }));
+      assert.deepStrictEqual(captured[7][2], { VITE_GH_API_BASE: 'https://api.github.com.evil.example' });
+
+      await withApiEnv({
+        KBX_GH_API_BASE: 'https://api.github.com///',
+        KBX_GH_TOKEN: '',
+        GITHUB_TOKEN: 'github-token',
+        GH_TOKEN: 'github-fallback',
+      }, () => buildRepoManifest('/tmp', { repo: 'octo/demo' }));
+      assert.deepStrictEqual(captured[8][2], {
+        VITE_GH_API_BASE: 'https://api.github.com',
+        GITHUB_TOKEN: 'github-token',
+      });
+
+      await withApiEnv({
+        KBX_GH_API_BASE: '',
+        KBEXPLORER_GH_API_BASE: '',
+        KBX_GH_TOKEN: 'explicit-token',
+      }, () => buildRepoManifest('/tmp', { repo: 'octo/demo' }));
+      assert.deepStrictEqual(captured[9][2], { GITHUB_TOKEN: 'explicit-token' });
     } finally {
       manifestBuildDeps.buildManifest = originalDeps.buildManifest;
       manifestBuildDeps.GitHubApiSource = originalDeps.GitHubApiSource;
@@ -128,8 +151,6 @@ describe('buildRepoManifest remote wiring', () => {
   });
 
   it('wires hybrid augmentFrom with the requested branch', async () => {
-    const mod = await import(new URL('../../src/lib/manifest-build.ts?test=' + Date.now(), import.meta.url).href);
-    const { buildRepoManifest, manifestBuildDeps } = mod;
     const githubCalls = [];
     const originalDeps = {
       buildManifest: manifestBuildDeps.buildManifest,
@@ -170,6 +191,13 @@ describe('buildRepoManifest remote wiring', () => {
       manifestBuildDeps.buildManifest = originalDeps.buildManifest;
       manifestBuildDeps.FileSystemSource = originalDeps.FileSystemSource;
       manifestBuildDeps.GitHubApiSource = originalDeps.GitHubApiSource;
+    }
+  });
+
+  it('rejects malformed repository identifiers in remote and augment modes', async () => {
+    for (const repo of ['owner', '/repo', 'owner/']) {
+      await assert.rejects(buildRepoManifest('/tmp', { repo }), /repo must be in owner\/name form/);
+      await assert.rejects(buildRepoManifest('/tmp', { augment: repo }), /augment must be in owner\/name form/);
     }
   });
 });
