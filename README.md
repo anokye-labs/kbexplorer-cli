@@ -58,6 +58,9 @@ supported):
 Run `kbx search-index` to build artifacts, `kbx search-index --dry-run` to
 preview, or `kbx search-index --check` to check for drift without API calls.
 The `--provider`, `--model`, and `--dir` flags override these settings.
+`kbx search` uses the configured artifact directory and provider too; its
+`--dir` and `--provider` flags override them. The query model defaults to the
+indexed artifact's model and can be overridden with `--model`.
 
 ### Non-interactive setup (CI / scripted / no TTY)
 

@@ -4,9 +4,12 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { registerProvider } from '@anokye-labs/kbexplorer-search';
 import { buildProjectionMetadata } from '../../src/commands/search-index.ts';
+import searchCommand from '../../src/commands/search.ts';
 
 const commandUrl = new URL('../../src/commands/search-index.ts', import.meta.url).href;
+const queryCommandUrl = new URL('../../src/commands/search.ts', import.meta.url).href;
 const searchUrl = import.meta.resolve('@anokye-labs/kbexplorer-search');
 const runner = `
   import { registerProvider } from ${JSON.stringify(searchUrl)};
@@ -15,6 +18,17 @@ const runner = `
     model, dimensions: 2, embed: async (texts) => texts.map(() => [0.25, 0.75]),
   }));
   await searchIndex(process.argv.slice(1));
+`;
+const queryRunner = `
+  import { registerProvider } from ${JSON.stringify(searchUrl)};
+  import search from ${JSON.stringify(queryCommandUrl)};
+  for (const name of ['openai', 'test-provider', 'override-provider']) {
+    registerProvider(name, ({ model, dimensions }) => {
+      console.error(JSON.stringify({ provider: name, model, dimensions }));
+      return { model, dimensions, embed: async (texts) => texts.map(() => [0.25, 0.75]) };
+    });
+  }
+  await search(process.argv.slice(1));
 `;
 
 function withProject(fn) {
@@ -36,6 +50,118 @@ function runIndex(dir, ...args) {
     env: { ...process.env, OPENAI_API_KEY: '' },
   });
 }
+
+function runSearch(dir, ...args) {
+  return spawnSync(process.execPath, ['--input-type=module', '-e', queryRunner, '--', ...args], {
+    cwd: dir,
+    encoding: 'utf8',
+    env: { ...process.env, OPENAI_API_KEY: '' },
+  });
+}
+
+describe('search project configuration', () => {
+  it('queries configured artifacts and respects provider overrides in process', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'kbx-search-query-'));
+    const cwd = process.cwd();
+    const log = console.log;
+    const error = console.error;
+    const exit = process.exit;
+    const output = [];
+    const errors = [];
+    try {
+      mkdirSync(join(dir, 'content'));
+      writeFileSync(join(dir, 'content', 'config.yaml'), 'clusters:\n  x:\n    label: X\n');
+      writeFileSync(join(dir, 'content', 'page.md'), '---\nid: page\ntitle: Page\ncluster: x\n---\n\nSearchable content.\n');
+      writeFileSync(join(dir, '.kbx.json'), JSON.stringify({
+        search: { embedding: { provider: 'test-provider' }, artifacts: { dir: 'configured' } },
+      }));
+      const build = runIndex(dir);
+      assert.equal(build.status, 0, build.stderr);
+      for (const name of ['test-provider', 'override-provider']) {
+        registerProvider(name, ({ model, dimensions }) => ({
+          model, dimensions, embed: async (texts) => texts.map(() => [0.25, 0.75]),
+        }));
+      }
+      process.chdir(dir);
+      console.log = (...args) => output.push(args.join(' '));
+      console.error = (...args) => errors.push(args.join(' '));
+      await searchCommand(['content']);
+      assert.match(output.join('\n'), /Page/);
+      output.length = 0;
+      await searchCommand(['content', '--provider', 'override-provider', '--cluster', 'missing']);
+      assert.match(output.join('\n'), /No results/);
+      output.length = 0;
+      await searchCommand(['--help']);
+      assert.match(output.join('\n'), /kbx search/);
+      process.exit = (code) => { throw new Error(`exit ${code}`); };
+      await assert.rejects(searchCommand([]), /exit 1/);
+      await assert.rejects(searchCommand(['content', '--dir', 'missing']), /exit 1/);
+      await assert.rejects(searchCommand(['content', '--provider', 'unknown-provider']), /exit 1/);
+      assert.match(errors.join('\n'), /No query given/);
+      assert.match(errors.join('\n'), /No search artifacts found/);
+      assert.match(errors.join('\n'), /Unknown embedding provider/);
+    } finally {
+      console.log = log;
+      console.error = error;
+      process.exit = exit;
+      process.chdir(cwd);
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('uses the configured directory and provider, with independent CLI overrides', () => withProject((dir) => {
+    writeFileSync(join(dir, '.kbx.json'), JSON.stringify({
+      search: { embedding: { provider: 'test-provider', model: 'indexed-model' }, artifacts: { dir: 'configured' } },
+    }));
+    const build = runIndex(dir);
+    assert.equal(build.status, 0, build.stderr);
+    const search = runSearch(dir, 'content', '--json');
+    assert.equal(search.status, 0, search.stderr);
+    assert.equal(JSON.parse(search.stdout).results[0].nodeId, 'page');
+    assert.deepEqual(JSON.parse(search.stderr), { provider: 'test-provider', model: 'indexed-model', dimensions: 2 });
+
+    const overrideBuild = runIndex(dir, '--dir', 'override', '--model', 'other-indexed-model');
+    assert.equal(overrideBuild.status, 0, overrideBuild.stderr);
+    const overridden = runSearch(dir, 'content', '--json', '--dir', 'override', '--provider', 'override-provider', '--model', 'override-model');
+    assert.equal(overridden.status, 0, overridden.stderr);
+    assert.equal(JSON.parse(overridden.stdout).results[0].nodeId, 'page');
+    assert.deepEqual(JSON.parse(overridden.stderr), { provider: 'override-provider', model: 'override-model', dimensions: 2 });
+
+    const dirOverride = runSearch(dir, 'content', '--json', '--dir', 'override');
+    assert.equal(dirOverride.status, 0, dirOverride.stderr);
+    assert.deepEqual(JSON.parse(dirOverride.stderr), { provider: 'test-provider', model: 'other-indexed-model', dimensions: 2 });
+  }));
+
+  it('defaults to .search and openai and uses the artifact model', () => withProject((dir) => {
+    const build = runIndex(dir, '--provider', 'test-provider', '--model', 'artifact-model');
+    assert.equal(build.status, 0, build.stderr);
+    const search = runSearch(dir, 'content', '--json');
+    assert.equal(search.status, 0, search.stderr);
+    assert.equal(JSON.parse(search.stdout).results[0].nodeId, 'page');
+    assert.deepEqual(JSON.parse(search.stderr), { provider: 'openai', model: 'artifact-model', dimensions: 2 });
+  }));
+
+  it('uses legacy configuration and falls back for invalid values', () => withProject((dir) => {
+    writeFileSync(join(dir, '.kbexplorer.json'), JSON.stringify({
+      search: { embedding: { provider: 'test-provider' }, artifacts: { dir: 'legacy' } },
+    }));
+    const build = runIndex(dir, '--model', 'legacy-model');
+    assert.equal(build.status, 0, build.stderr);
+    const legacy = runSearch(dir, 'content', '--json');
+    assert.equal(legacy.status, 0, legacy.stderr);
+    assert.match(legacy.stderr, /deprecated/);
+    assert.match(legacy.stderr, /"provider":"test-provider","model":"legacy-model"/);
+
+    writeFileSync(join(dir, '.kbx.json'), JSON.stringify({
+      search: { embedding: { provider: 42 }, artifacts: { dir: [] } },
+    }));
+    const defaultBuild = runIndex(dir, '--provider', 'test-provider', '--model', 'default-model');
+    assert.equal(defaultBuild.status, 0, defaultBuild.stderr);
+    const fallback = runSearch(dir, 'content', '--json');
+    assert.equal(fallback.status, 0, fallback.stderr);
+    assert.deepEqual(JSON.parse(fallback.stderr), { provider: 'openai', model: 'default-model', dimensions: 2 });
+  }));
+});
 
 describe('search-index project configuration', () => {
   it('uses configured settings for dry runs and gives CLI flags precedence', () => withProject((dir) => {

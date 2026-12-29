@@ -13,6 +13,7 @@
 
 import { resolve, relative } from 'node:path';
 import { parseSearchArgs } from '../lib/args.ts';
+import { readSourceRecord } from '../lib/source.ts';
 
 const DEFAULT_ARTIFACT_DIR = '.search';
 const DEFAULT_LIMIT = 5;
@@ -24,6 +25,7 @@ function printHelp() {
   Usage: kbx search <query> [options]
 
   Loads checked-in search artifacts and runs a cosine similarity query.
+  Directory and provider settings come from .kbx.json; flags take precedence.
 
   Arguments:
     <query>               Natural language search query
@@ -58,7 +60,13 @@ export default async function search(args: string[] = []): Promise<void> {
   }
 
   const cwd = process.cwd();
-  const artifactDir = resolve(cwd, opts.dir || DEFAULT_ARTIFACT_DIR);
+  const searchConfig = readSourceRecord(cwd)?.search as {
+    embedding?: { provider?: unknown };
+    artifacts?: { dir?: unknown };
+  } | undefined;
+  const configuredDir = searchConfig?.artifacts?.dir;
+  const configuredProvider = searchConfig?.embedding?.provider;
+  const artifactDir = resolve(cwd, opts.dir || (typeof configuredDir === 'string' && configuredDir) || DEFAULT_ARTIFACT_DIR);
 
   // Lazy-import kbx-search to avoid a hard dependency at CLI load time.
   let searchMod: typeof import('@anokye-labs/kbexplorer-search');
@@ -82,7 +90,7 @@ export default async function search(args: string[] = []): Promise<void> {
   }
 
   // Resolve provider (must match what was used for indexing)
-  const providerName = opts.provider || 'openai';
+  const providerName = opts.provider || (typeof configuredProvider === 'string' && configuredProvider) || 'openai';
   const modelName = opts.model || artifact.meta.model;
   let provider;
   try {
