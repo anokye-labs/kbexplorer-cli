@@ -37,6 +37,8 @@ describe('audit — parseClusterKeys', () => {
   it('returns an empty set when no clusters block exists', () => {
     assert.equal(_internal.parseClusterKeys('').size, 0);
     assert.equal(_internal.parseClusterKeys('title: X\n').size, 0);
+    assert.equal(_internal.parseClusterKeys('clusters: [alpha]').size, 0);
+    assert.equal(_internal.parseClusterKeys('clusters: alpha').size, 0);
   });
 });
 
@@ -68,6 +70,34 @@ describe('audit — detectParentCycle', () => {
 });
 
 describe('audit — end-to-end', () => {
+  it('recognizes inline and quoted cluster mappings without accepting undeclared clusters', () => {
+    const { dir, content } = makeFixture();
+    try {
+      write(resolve(content, 'home.md'), ['---', 'id: home', 'title: Home', 'cluster: c', '---']);
+      const config = resolve(content, 'config.yaml');
+      write(config, ['clusters:', '  c: {name: C, color: "#336699"}']);
+      assert.equal(audit({ contentDir: content, cwd: dir }).summary.errors, 0);
+
+      write(config, ['clusters: {"other": {name: Other}}']);
+      const { findings } = audit({ contentDir: content, cwd: dir });
+      assert.deepEqual(findings.map((f) => f.rule), ['undeclared-cluster']);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('reports malformed config YAML without claiming the clusters block is missing', () => {
+    const { dir, content } = makeFixture();
+    try {
+      write(resolve(content, 'home.md'), ['---', 'id: home', 'title: Home', 'cluster: c', '---']);
+      write(resolve(content, 'config.yaml'), ['clusters: {']);
+      const { findings } = audit({ contentDir: content, cwd: dir });
+      assert.deepEqual(findings.map((f) => f.rule), ['invalid-config']);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('passes on a valid single-node content tree', () => {
     const { dir, content } = makeFixture();
     try {

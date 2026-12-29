@@ -22,6 +22,7 @@
 
 import { basename } from 'node:path';
 import { statSync } from 'node:fs';
+import { parse as parseYaml } from 'yaml';
 import { readContentFile } from './markdown.ts';
 import { readConfig } from './kb-env.ts';
 import { listMarkdownFiles } from './fs-utils.ts';
@@ -44,25 +45,9 @@ interface ParsedNode {
 
 function parseClusterKeys(configRaw: string | null): Set<string> {
   if (!configRaw) return new Set();
-  const keys = new Set<string>();
-  const lines = configRaw.split(/\r?\n/);
-  let inClusters = false;
-  for (const line of lines) {
-    if (/^clusters\s*:/.test(line)) {
-      inClusters = true;
-      continue;
-    }
-    if (inClusters) {
-      // Exit when we hit a new top-level key
-      if (/^[A-Za-z_][A-Za-z0-9_]*\s*:/.test(line)) {
-        inClusters = false;
-        continue;
-      }
-      const m = line.match(/^ {2}([A-Za-z0-9_-]+)\s*:\s*$/);
-      if (m) keys.add(m[1]);
-    }
-  }
-  return keys;
+  const clusters = parseYaml(configRaw)?.clusters;
+  if (!clusters || typeof clusters !== 'object' || Array.isArray(clusters)) return new Set();
+  return new Set(Object.keys(clusters));
 }
 
 function detectParentCycle(nodes: Array<{ id: string; parent: string | null }>) {
@@ -185,29 +170,34 @@ export function audit({
   }
 
   // ── Undeclared cluster ───────────────────────────────────
-  let declaredClusters = new Set();
-  let configFound = false;
-  if (cwd) {
-    const configRaw = readConfig(cwd, contentPath);
-    if (configRaw !== null) {
-      configFound = true;
-      declaredClusters = parseClusterKeys(configRaw);
-    }
-  }
+  const configRaw = cwd ? readConfig(cwd, contentPath) : null;
   const hasAnyCluster = parsed.some(({ frontmatter }) => frontmatter.cluster);
-  if (cwd && !configFound && hasAnyCluster) {
+  let declaredClusters: Set<string> | undefined;
+  if (configRaw !== null) {
+    try {
+      declaredClusters = parseClusterKeys(configRaw);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      findings.push({
+        severity: SEVERITY.ERROR,
+        rule: 'invalid-config',
+        message: `cannot parse config.yaml: ${message}`,
+      });
+    }
+  } else if (cwd && hasAnyCluster) {
     findings.push({
       severity: SEVERITY.ERROR,
       rule: 'missing-config',
       message: 'content files declare clusters but config.yaml is missing or unreadable',
     });
-  } else if (configFound && declaredClusters.size === 0 && hasAnyCluster) {
+  }
+  if (declaredClusters?.size === 0 && hasAnyCluster) {
     findings.push({
       severity: SEVERITY.ERROR,
       rule: 'missing-clusters',
       message: 'content files declare clusters but config.yaml has no `clusters:` block',
     });
-  } else if (declaredClusters.size > 0) {
+  } else if (declaredClusters?.size) {
     for (const { file, frontmatter } of parsed) {
       const cluster = frontmatter.cluster;
       if (cluster && !declaredClusters.has(cluster)) {

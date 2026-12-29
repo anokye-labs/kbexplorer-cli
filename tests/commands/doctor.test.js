@@ -159,6 +159,14 @@ describe('checkRuntime — default (no config, no env, no flag)', () => {
     assert.match(avail.message, /available/i);
   });
 
+  it('does not report a failing launcher as a working CLI version', () => {
+    const spawnSync = () => ({ status: 127, stdout: '', stderr: 'GitHub Copilot CLI was not found.' });
+    const { checks } = checkRuntime({ flag: null, config: null, env: {}, spawnSync });
+    const avail = checks.find((c) => c.id === 'runtime.available');
+    assert.equal(avail.status, 'warn');
+    assert.match(avail.message, /--version.*127/);
+  });
+
   it('emits fail when copilot binary is not available', () => {
     const spawnSync = fakeSpawnMissing();
     const { checks } = checkRuntime({ flag: null, config: null, env: {}, spawnSync });
@@ -1096,7 +1104,7 @@ describe('doctor command — --json output', () => {
 
 describe('doctor command — exit code', () => {
   it('sets exitCode=1 when a check fails (binary missing)', async () => {
-    withTempDir(async (cwd) => {
+    await withTempDir(async (cwd) => {
       const home = mkdtempSync(join(tmpdir(), 'kb-dr-home3-'));
       try {
         // copilot missing → runtime.available = fail
@@ -1116,11 +1124,14 @@ describe('doctor command — exit code', () => {
             getLatestTag: null,
             offline: true,
           });
+          assert.strictEqual(process.exitCode, 1);
+          const output = cap.lines.join('\n');
+          assert.match(output, /^ +Configured binary: copilot$/m);
+          assert.match(output, /❌ Binary "copilot" not found on PATH/);
         } finally {
           cap.restore();
+          process.exitCode = origExitCode;
         }
-        assert.strictEqual(process.exitCode, 1);
-        process.exitCode = origExitCode;
       } finally {
         rmSync(home, { recursive: true, force: true });
       }
