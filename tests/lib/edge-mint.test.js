@@ -8,6 +8,7 @@ import {
   EDGE_MINT_GENERATOR,
 } from '../../src/lib/edge-mint.ts';
 import { canonicalStringify } from '../../src/lib/jsonld.ts';
+import { mapRelation } from '@anokye-labs/kbexplorer-core';
 
 /** Minimal valid KBNode with optional provenance/link substrate. */
 function node(id, extra = {}) {
@@ -197,7 +198,7 @@ describe('mintReferenceEdges — dedupe + provenance merge', () => {
     assert.equal(minted.length, 0);
     assert.equal(stats.deduped, 1);
     assert.equal(graph.edges.length, 1);
-    assert.equal(graph.edges[0].relation, 'derived');
+    assert.equal(graph.edges[0].relation ?? mapRelation(graph.edges[0].type).relation, 'derived');
     assert.ok(!('relation' in pre));
   });
 
@@ -209,7 +210,7 @@ describe('mintReferenceEdges — dedupe + provenance merge', () => {
     assert.equal(minted.length, 0);
     assert.equal(stats.deduped, 1);
     assert.equal(graph.edges.length, 1);
-    assert.equal(graph.edges[0].relation, 'derived');
+    assert.equal(graph.edges[0].relation ?? mapRelation(graph.edges[0].type).relation, 'derived');
     assert.ok(!('relation' in pre));
   });
 

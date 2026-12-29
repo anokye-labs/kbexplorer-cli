@@ -49,11 +49,17 @@ const canonicalizeBuiltinToken = (token: string, builtins: object): string => {
   return hasOwn(builtins, normalized) ? normalized : token;
 };
 
+const isPlainMap = (value: unknown): value is Record<string, unknown> => {
+  if (value === null || typeof value !== 'object') return false;
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+};
+
 /** Nothing was written: absent, blank, or a list or map with only blank values. */
 const isBlank = (value: unknown): boolean => {
   if (value === undefined || value === null) return true;
   if (typeof value === 'string') return value.trim() === '';
-  return typeof value === 'object' && Object.values(value).every(isBlank);
+  return (Array.isArray(value) || isPlainMap(value)) && Object.values(value).every(isBlank);
 };
 
 const inheritedTokens = new Set(Object.getOwnPropertyNames(Object.prototype).map((key) => key.toLowerCase()));
@@ -86,8 +92,7 @@ export const normalizeAccessLabel = (raw: unknown): KBAccessLabel | undefined =>
     !Array.isArray(labels) || labels.some((value: unknown) => !isBlank(value) && typeof value !== 'string')
   );
   const sourcePolicyRef = record?.sourcePolicyRef;
-  const malformedSourcePolicyRef = !isBlank(sourcePolicyRef) &&
-    (typeof sourcePolicyRef !== 'object' || sourcePolicyRef === null || Array.isArray(sourcePolicyRef));
+  const malformedSourcePolicyRef = !isBlank(sourcePolicyRef) && !isPlainMap(sourcePolicyRef);
   const hasUnknownNonblankKey = record !== undefined && Object.keys(record).some(
     (key) => !['classification', 'visibility', 'labels', 'sourcePolicyRef'].includes(key) && !isBlank(record[key]),
   );

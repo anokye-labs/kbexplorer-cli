@@ -286,6 +286,20 @@ describe('normalizeExtraction: entities that share an id (#345)', () => {
     }
   });
 
+  it('folds case, accents, and punctuation when comparing unnamed identity keys', () => {
+    for (const pair of [
+      [{ type: 'person', name: 'Ada' }, { type: 'person', id: 'ada' }],
+      [{ type: 'person', id: 'Ada' }, { type: 'person', id: 'ada' }],
+      [{ type: 'person', name: 'José Smith' }, { type: 'person', id: 'jose-smith' }],
+    ]) {
+      for (const entities of [pair, [...pair].reverse()]) {
+        const { nodes, warnings } = merge(entities);
+        assert.equal(nodes.length, 1);
+        assert.deepEqual(warnings, []);
+      }
+    }
+  });
+
   it('falls back from an empty name to a nonblank label', () => {
     const { warnings } = merge([
       { id: 'label-fallback', type: 'person', name: '', label: 'Ana' },

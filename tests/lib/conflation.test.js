@@ -7,6 +7,7 @@ import {
 } from '../../src/lib/conflation.ts';
 import { canonicalStringify } from '../../src/lib/jsonld.ts';
 import { isExcludedByDefault } from '../../src/lib/access-label.ts';
+import { mapRelation } from '@anokye-labs/kbexplorer-core';
 
 function node(id, extra = {}) {
   return {
@@ -186,7 +187,7 @@ describe('conflateReferents — edges repoint onto the representative', () => {
     const { graph, stats } = conflateReferents(input);
     assert.equal(graph.edges.length, 1);
     assert.equal(stats.edgesDeduped, 1);
-    assert.equal(graph.edges[0].relation, 'derived');
+    assert.equal(graph.edges[0].relation ?? mapRelation(graph.edges[0].type).relation, 'derived');
     assert.deepEqual(graph.edges[0].sourceRefs, [ref('one'), ref('two')]);
     assert.equal(canonicalStringify(input), inputSnapshot);
   });

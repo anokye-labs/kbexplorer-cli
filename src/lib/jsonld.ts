@@ -277,7 +277,7 @@ export function normalizeExtraction(
   const byId = new Map<string, ExtractedNode>(); // @id -> node
   const collisionLabelsById = new Map<string, Map<string, string>>(); // @id -> fold/key -> label as written
   const namedKeysById = new Map<string, Set<string>>(); // @id -> identity keys used by named entities
-  const unnamedExplicitIdsById = new Map<string, Set<string>>(); // @id -> explicit ids used only by unnamed entities
+  const unnamedExplicitIdsById = new Map<string, Map<string, string>>(); // @id -> folded id -> raw id
   const aliasToId = new Map<string, string>(); // lower(name|id|@id) -> @id (for relationship resolution)
 
   for (const entity of entities) {
@@ -322,11 +322,12 @@ export function normalizeExtraction(
       if (!labels.has(`name:${foldName(written)}`)) labels.set(`name:${foldName(written)}`, written);
       collisionLabelsById.set(id, labels);
       const namedKeys = namedKeysById.get(id) ?? new Set<string>();
-      namedKeys.add(key);
+      namedKeys.add(foldName(key));
       namedKeysById.set(id, namedKeys);
     } else if (rawId) {
-      const unnamedIds = unnamedExplicitIdsById.get(id) ?? new Set<string>();
-      unnamedIds.add(rawId);
+      const unnamedIds = unnamedExplicitIdsById.get(id) ?? new Map<string, string>();
+      const foldedId = foldName(rawId);
+      if (!unnamedIds.has(foldedId)) unnamedIds.set(foldedId, rawId);
       unnamedExplicitIdsById.set(id, unnamedIds);
     }
 
@@ -354,10 +355,10 @@ export function normalizeExtraction(
 
   for (const [id, unnamedIds] of unnamedExplicitIdsById) {
     const namedKeys = namedKeysById.get(id);
-    for (const rawId of unnamedIds) {
-      if (namedKeys?.has(rawId)) continue;
+    for (const [foldedId, rawId] of unnamedIds) {
+      if (namedKeys?.has(foldedId)) continue;
       const labels = collisionLabelsById.get(id) ?? new Map<string, string>();
-      if (!labels.has(`id:${rawId}`)) labels.set(`id:${rawId}`, rawId);
+      if (!labels.has(`id:${foldedId}`)) labels.set(`id:${foldedId}`, rawId);
       collisionLabelsById.set(id, labels);
     }
   }

@@ -21,6 +21,19 @@ describe('normalizeAccessLabel', () => {
     assert.deepEqual(normalizeAccessLabel('confidential'), { classification: 'confidential' });
   });
 
+  it('treats non-plain objects as unreadable rather than blank', () => {
+    for (const value of [new Date('2026-12-01'), new Map(), new (class Label {})()]) {
+      for (const raw of [value, { classification: value }, { classification: value, visibility: 'public' }]) {
+        const label = normalizeAccessLabel(raw);
+        assert.equal(label.classification, 'unknown');
+        assert.equal(isExcludedByDefault(label), true);
+      }
+      assert.equal(normalizeAccessLabel({ classification: 'public', sourcePolicyRef: value }).classification, 'unknown');
+    }
+    assert.equal(normalizeAccessLabel(Object.create(null)), undefined);
+    assert.equal(normalizeAccessLabel({ classification: { nested: [] } }), undefined);
+  });
+
   it('fails closed on a label it cannot read (kbexplorer-core#101)', () => {
     for (const v of [42, true, ['restricted'], { classification: ['restricted'] }, { clasification: 'restricted' }]) {
       const label = normalizeAccessLabel(v);
