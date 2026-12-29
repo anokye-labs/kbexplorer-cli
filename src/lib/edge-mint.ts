@@ -135,10 +135,12 @@ export function resolveRelation(role: unknown): { relation: KnownRelation; relat
     return { relation: FALLBACK_RELATION };
   }
   const norm = String(role).trim().toLowerCase();
-  const { relation } = mapRelation(norm);
-  const inTaxonomy =
-    isKnownRelation(norm) || Object.prototype.hasOwnProperty.call(RELATION_SYNONYMS, norm);
-  return inTaxonomy ? { relation } : { relation, relationRaw: String(role).trim() };
+  // Labels may use underscores or spaces where the taxonomy has hyphens.
+  const known = [norm, norm.replace(/[\s_]+/g, '-')].find(
+    (label) => isKnownRelation(label) || Object.hasOwn(RELATION_SYNONYMS, label),
+  );
+  const { relation } = known === undefined ? { relation: FALLBACK_RELATION } : mapRelation(known);
+  return known !== undefined ? { relation } : { relation, relationRaw: String(role).trim() };
 }
 
 /**

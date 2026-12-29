@@ -99,6 +99,8 @@ interface ExtractionIntermediate {
 interface NormalizeExtractionOptions {
   sourceRef?: string;
   context?: JsonLd['@context'];
+  /** Receives problems worth telling the author about. Defaults to `console.warn`. */
+  warn?: (message: string) => void;
 }
 
 interface ExtractedNode {
@@ -233,6 +235,10 @@ function ldProperties(data: Record<string, unknown>): Record<string, Scalar> {
   return out;
 }
 
+/** Fold case, accents, spacing and punctuation, which don't tell two names apart. */
+const foldName = (name: unknown): string =>
+  String(name).normalize('NFKD').replace(/[^\p{L}\p{N}]+/gu, '').toLowerCase();
+
 /**
  * Normalize an extraction intermediate into nodes/edges/graph.
  *
@@ -246,7 +252,7 @@ export function normalizeExtraction(
   intermediate: ExtractionIntermediate | null | undefined,
   options: NormalizeExtractionOptions = {},
 ): NormalizedExtractionResult {
-  const { sourceRef = 'unknown', context = DEFAULT_CONTEXT } = options;
+  const { sourceRef = 'unknown', context = DEFAULT_CONTEXT, warn = console.warn } = options;
   const entities = Array.isArray(intermediate?.entities)
     ? intermediate.entities.filter(isExtractionEntity)
     : [];
@@ -256,6 +262,7 @@ export function normalizeExtraction(
 
   // ── Entities → nodes (deterministic id assignment, dedupe by @id) ──
   const byId = new Map<string, ExtractedNode>(); // @id -> node
+  const namesById = new Map<string, Map<string, string>>(); // @id -> folded name -> name as written
   const aliasToId = new Map<string, string>(); // lower(name|id|@id) -> @id (for relationship resolution)
 
   for (const entity of entities) {
@@ -291,6 +298,13 @@ export function normalizeExtraction(
         ...(entityAccess ? { access: entityAccess } : {}),
       } satisfies ExtractedNode);
 
+    const written = entity.name ?? entity.label;
+    if (written != null && String(written).trim()) {
+      const names = namesById.get(id) ?? new Map<string, string>();
+      if (!names.has(foldName(written))) names.set(foldName(written), name);
+      namesById.set(id, names);
+    }
+
     // Merge data for duplicate ids (later props win), refresh jsonld scalars.
     if (byId.has(id)) {
       node.data = { ...node.data, ...data };
@@ -311,6 +325,12 @@ export function normalizeExtraction(
     for (const alias of [entity.id, name, id]) {
       if (alias != null && String(alias).trim()) aliasToId.set(String(alias).trim().toLowerCase(), id);
     }
+  }
+
+  for (const [id, names] of namesById) {
+    if (names.size < 2) continue;
+    const list = [...names.values()].map((name) => `"${name}"`).join(', ');
+    warn(`⚠ ${sourceRef}: ${list} share the id ${id} and were merged into one entity. Give each its own id.`);
   }
 
   const nodes = [...byId.values()];

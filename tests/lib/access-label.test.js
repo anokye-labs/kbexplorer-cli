@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  isExcludedByDefault,
   normalizeAccessLabel,
   mergeAccessLabels,
   inheritAccess,
@@ -10,9 +11,21 @@ import {
 } from '../../src/lib/access-label.ts';
 
 describe('normalizeAccessLabel', () => {
-  it('returns undefined for non-objects and empty blocks', () => {
-    for (const v of [undefined, null, 'public', 42, [], {}, { labels: [] }, { classification: '  ' }]) {
+  it('returns undefined when nothing was written', () => {
+    for (const v of [undefined, null, '', ' ', [], {}, { labels: [] }, { classification: '  ' }]) {
       assert.equal(normalizeAccessLabel(v), undefined);
+    }
+  });
+
+  it('reads a bare string as a classification', () => {
+    assert.deepEqual(normalizeAccessLabel('confidential'), { classification: 'confidential' });
+  });
+
+  it('fails closed on a label it cannot read (kbexplorer-core#101)', () => {
+    for (const v of [42, true, ['restricted'], { classification: ['restricted'] }, { clasification: 'restricted' }]) {
+      const label = normalizeAccessLabel(v);
+      assert.deepEqual(label, { classification: 'unknown' }, JSON.stringify(v));
+      assert.equal(isExcludedByDefault(label), true);
     }
   });
 
@@ -122,6 +135,7 @@ describe('inheritAccess', () => {
       classification: 'internal',
     });
     assert.equal(inheritAccess(undefined, undefined), undefined);
+    assert.deepEqual(inheritAccess(['restricted'], { classification: 'public' }), { classification: 'unknown' });
   });
 });
 

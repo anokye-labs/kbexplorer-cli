@@ -2,7 +2,6 @@ import {
   coerceAccessLabel,
   DEFAULT_ACCESS_EXCLUSION,
   isExcludedByDefault,
-  normalizeAccessLabel as coreNormalizeAccessLabel,
   resolveAccessExclusion,
   type AccessClassification,
   type AccessVisibility,
@@ -45,8 +44,23 @@ const visibilityRank = (token: AccessVisibility | null | undefined): number =>
       ? VISIBILITY_RANK[token]
       : VISIBILITY_RANK[ACCESS_TOP_VISIBILITY];
 
+/** Nothing was written: absent, blank, or a list or map with only blank values. */
+const isBlank = (value: unknown): boolean => {
+  if (value === undefined || value === null) return true;
+  if (typeof value === 'string') return value.trim() === '';
+  return typeof value === 'object' && Object.values(value).every(isBlank);
+};
+
+/**
+ * Read a label, failing closed: `undefined` only when nothing was written, and
+ * `unknown` (withheld by default) when something was but can't be read. A bare
+ * string is a classification.
+ *
+ * Core 0.6.0 returns `undefined` for both; the fallback covers a wholly
+ * unreadable label whichever core is installed (kbexplorer-core#101).
+ */
 export const normalizeAccessLabel = (raw: unknown): KBAccessLabel | undefined =>
-  coreNormalizeAccessLabel(raw);
+  isBlank(raw) ? undefined : (coerceAccessLabel(raw) ?? { classification: ACCESS_TOP_CLASSIFICATION });
 
 export const inheritAccess = (
   own: unknown,

@@ -185,3 +185,51 @@ describe('reversibility (toKBNode / sourceRefOf)', () => {
     assert.ok(anchor.length > 0);
   });
 });
+
+describe('normalizeExtraction: entities that share an id (#345)', () => {
+  const merge = (entities) => {
+    const warnings = [];
+    const { nodes } = normalizeExtraction(
+      { entities },
+      { sourceRef: 'team.md', warn: (message) => warnings.push(message) },
+    );
+    return { nodes, warnings };
+  };
+
+  it('warns once, naming every entity that was merged', () => {
+    const { nodes, warnings } = merge(
+      ['Ana', 'Ben', 'Cy'].map((name) => ({ id: 'x', type: 'person', name })),
+    );
+    assert.equal(nodes.length, 1);
+    assert.equal(warnings.length, 1);
+    for (const part of ['team.md', '"Ana", "Ben", "Cy"', 'kg://person/x']) assert.ok(warnings[0].includes(part), part);
+  });
+
+  it('never loses a name with no Latin letters silently', () => {
+    const { nodes, warnings } = merge(
+      ['山田太郎', '佐藤花子', 'Иван'].map((name) => ({ type: 'person', name })),
+    );
+    assert.ok(nodes.length === 3 || warnings.length === 1);
+  });
+
+  it('stays quiet when the entities are the same', () => {
+    const { warnings } = merge([
+      { type: 'team', name: 'Platform Team' },
+      { type: 'team', name: 'platform-team' },
+      { type: 'person', name: 'José' },
+      { type: 'person', name: 'Jose' },
+      { type: 'person', id: 'jane', name: 'Jane Doe' },
+      { type: 'person', id: 'jane' },
+      { type: 'project', name: 'Platform Team' },
+    ]);
+    assert.deepEqual(warnings, []);
+  });
+
+  it('carries a label written as a string, and withholds an unreadable one', () => {
+    const { nodes } = merge([
+      { type: 'a', name: 'x', access: 'confidential' },
+      { type: 'a', name: 'y', properties: { access: ['restricted'] } },
+    ]);
+    assert.deepEqual(nodes.map((n) => n.access.classification), ['confidential', 'unknown']);
+  });
+});

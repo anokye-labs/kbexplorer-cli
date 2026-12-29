@@ -103,6 +103,9 @@ describe('mintReferenceEdges — relation mapping', () => {
     assert.deepEqual(resolveRelation(''), { relation: 'structural' });
     assert.deepEqual(resolveRelation(undefined), { relation: 'structural' });
     assert.deepEqual(resolveRelation('Mentions'), { relation: 'structural', relationRaw: 'Mentions' });
+    assert.deepEqual(resolveRelation('Reports_To'), { relation: 'reports-to' });
+    assert.deepEqual(resolveRelation('reports to'), { relation: 'reports-to' });
+    assert.deepEqual(resolveRelation('constructor'), { relation: 'structural', relationRaw: 'constructor' });
   });
 });
 
