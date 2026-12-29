@@ -253,6 +253,32 @@ describe('normalizeExtraction: entities that share an id (#345)', () => {
     }
   });
 
+  it('warns when same-named entities have distinct colliding explicit ids', () => {
+    for (const entities of [
+      [{ type: 'person', id: '山田', name: 'Alex' }, { type: 'person', id: '佐藤', name: 'Alex' }],
+      [{ type: 'person', id: '山田', name: 'Alex' }, { type: 'person', id: '佐藤', name: 'Alex' },
+        { type: 'person', id: '田中', name: 'Jordan' }],
+    ]) {
+      const { nodes, warnings } = merge(entities);
+      if (nodes.length < entities.length) {
+        assert.equal(warnings.length, 1);
+        for (const id of ['山田', '佐藤']) assert.ok(warnings[0].includes(`"${id}"`));
+      } else {
+        assert.deepEqual(warnings, []);
+      }
+    }
+  });
+
+  it('does not warn for equivalent explicit ids on same-named records', () => {
+    const { nodes, warnings } = merge([
+      { type: 'person', id: 'Alex-Smith', name: 'Alex Smith' },
+      { type: 'person', id: 'alex smith', name: 'Alex Smith' },
+      { type: 'person', id: 'Alex-Smith', name: 'Alex Smith' },
+    ]);
+    assert.equal(nodes.length, 1);
+    assert.deepEqual(warnings, []);
+  });
+
   it('warns once for mixed named and unnamed entities with colliding identities', () => {
     const { nodes, warnings } = merge([
       { type: 'person', id: '山田', name: '山田太郎' },

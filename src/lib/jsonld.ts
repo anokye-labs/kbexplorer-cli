@@ -277,6 +277,7 @@ export function normalizeExtraction(
   const byId = new Map<string, ExtractedNode>(); // @id -> node
   const collisionLabelsById = new Map<string, Map<string, string>>(); // @id -> fold/key -> label as written
   const namedKeysById = new Map<string, Set<string>>(); // @id -> identity keys used by named entities
+  const namedExplicitIdsById = new Map<string, Map<string, string>>(); // @id -> folded id -> raw id
   const unnamedExplicitIdsById = new Map<string, Map<string, string>>(); // @id -> folded id -> raw id
   const aliasToId = new Map<string, string>(); // lower(name|id|@id) -> @id (for relationship resolution)
 
@@ -324,6 +325,12 @@ export function normalizeExtraction(
       const namedKeys = namedKeysById.get(id) ?? new Set<string>();
       namedKeys.add(foldName(key));
       namedKeysById.set(id, namedKeys);
+      if (rawId) {
+        const ids = namedExplicitIdsById.get(id) ?? new Map<string, string>();
+        const foldedId = foldName(rawId);
+        if (!ids.has(foldedId)) ids.set(foldedId, rawId);
+        namedExplicitIdsById.set(id, ids);
+      }
     } else if (rawId) {
       const unnamedIds = unnamedExplicitIdsById.get(id) ?? new Map<string, string>();
       const foldedId = foldName(rawId);
@@ -361,6 +368,12 @@ export function normalizeExtraction(
       if (!labels.has(`id:${foldedId}`)) labels.set(`id:${foldedId}`, rawId);
       collisionLabelsById.set(id, labels);
     }
+  }
+  for (const [id, ids] of namedExplicitIdsById) {
+    if (ids.size < 2) continue;
+    const labels = collisionLabelsById.get(id) ?? new Map<string, string>();
+    for (const [foldedId, rawId] of ids) labels.set(`id:${foldedId}`, rawId);
+    collisionLabelsById.set(id, labels);
   }
   for (const [id, labels] of collisionLabelsById) {
     if (labels.size < 2) continue;
