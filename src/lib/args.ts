@@ -407,6 +407,7 @@ export interface SearchArgs {
   query: string | null;
   help: boolean;
   json: boolean;
+  format: string | null;
   limit: number | null;
   cluster: string | null;
   entityType: string | null;
@@ -651,6 +652,7 @@ export function parseSearchArgs(args: string[] = []): SearchArgs {
        query: null,
        help: false,
        json: false,
+       format: null,
        limit: null,
        cluster: null,
        entityType: null,
@@ -663,6 +665,7 @@ export function parseSearchArgs(args: string[] = []): SearchArgs {
      options: [
        { name: 'help', aliases: ['--help', '-h'], type: 'boolean' },
        { name: 'json', aliases: ['--json'], type: 'boolean' },
+       { name: 'format', aliases: ['--format'], type: 'value', parser: (value) => value },
        { name: 'limit', aliases: ['--limit'], type: 'number' },
        { name: 'cluster', aliases: ['--cluster'], type: 'value' },
        { name: 'entityType', aliases: ['--entity-type'], type: 'value' },

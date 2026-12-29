@@ -132,6 +132,43 @@ describe('search project configuration', () => {
     assert.deepEqual(JSON.parse(dirOverride.stderr), { provider: 'test-provider', model: 'other-indexed-model', dimensions: 2 });
   }));
 
+  it('supports table, JSON, and minimal formats without changing the query', () => withProject((dir) => {
+    const build = runIndex(dir, '--provider', 'test-provider');
+    assert.equal(build.status, 0, build.stderr);
+
+    const table = runSearch(dir, 'content', '--provider', 'test-provider', '--format', 'table');
+    assert.equal(table.status, 0, table.stderr);
+    assert.match(table.stdout, /Title\s+Score\s+Cluster\s+Snippet/);
+    assert.match(table.stdout, /Page\s+100\.0%\s+x\s+Searchable content/);
+
+    const json = runSearch(dir, '--format=json', 'content', '--provider', 'test-provider', '--limit', '1', '--cluster', 'x');
+    assert.equal(json.status, 0, json.stderr);
+    const payload = JSON.parse(json.stdout);
+    assert.equal(payload.query, 'content');
+    assert.equal(payload.results.length, 1);
+    assert.equal(payload.results[0].nodeId, 'page');
+    const alias = runSearch(dir, 'content', '--provider', 'test-provider', '--json', '--format', 'minimal');
+    assert.deepEqual(JSON.parse(alias.stdout), payload);
+
+    const minimal = runSearch(dir, 'content', '--provider', 'test-provider', '--format', 'minimal');
+    assert.equal(minimal.status, 0, minimal.stderr);
+    assert.equal(minimal.stdout, 'page\n');
+    const empty = runSearch(dir, 'content', '--provider', 'test-provider', '--format', 'minimal', '--cluster', 'missing');
+    assert.equal(empty.status, 0, empty.stderr);
+    assert.equal(empty.stdout, '');
+    const emptyTable = runSearch(dir, 'content', '--provider', 'test-provider', '--format', 'table', '--cluster', 'missing');
+    assert.equal(emptyTable.status, 0, emptyTable.stderr);
+    assert.match(emptyTable.stdout, /No results/);
+  }));
+
+  it('rejects invalid and missing formats', () => withProject((dir) => {
+    for (const args of [['--format', 'xml'], ['--format'], ['--format=']]) {
+      const result = runSearch(dir, 'content', ...args);
+      assert.notEqual(result.status, 0);
+      assert.match(result.stderr, /--format.*table.*json.*minimal/);
+    }
+  }));
+
   it('defaults to .search and openai and uses the artifact model', () => withProject((dir) => {
     const build = runIndex(dir, '--provider', 'test-provider', '--model', 'artifact-model');
     assert.equal(build.status, 0, build.stderr);
