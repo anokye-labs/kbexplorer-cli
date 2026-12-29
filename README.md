@@ -64,6 +64,9 @@ The `--provider`, `--model`, and `--dir` flags override these settings.
 `kbx search` uses the configured artifact directory and provider too; its
 `--dir` and `--provider` flags override them. The query model defaults to the
 indexed artifact's model and can be overridden with `--model`.
+Run `kbx search "audit" --limit 5 --cluster infra` for ranked results. Use
+`--format table` for a table, `--format json` (or `--json`) for JSON, or
+`--format minimal` for one node ID per line. `--json` overrides `--format`.
 
 ### Non-interactive setup (CI / scripted / no TTY)
 
