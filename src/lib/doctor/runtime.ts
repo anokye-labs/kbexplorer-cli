@@ -35,10 +35,11 @@ function resolveRuntimeSource(
   return { source: 'default', adapterName: 'copilot' };
 }
 
-function captureVersion(
+function checkBinaryVersion(
   binary: string,
   { spawnSync: spawnSyncImpl = spawnSync }: { spawnSync?: typeof spawnSync } = {},
-): string | null {
+): DoctorCheck {
+  const id = 'runtime.available';
   try {
     const res = spawnSyncImpl(binary, ['--version'], {
       encoding: 'utf-8',
@@ -46,12 +47,15 @@ function captureVersion(
       shell: false,
       stdio: ['ignore', 'pipe', 'pipe'],
     });
-    if (res.error || res.status == null) return null;
+    if (res.status != null && res.status !== 0) {
+      return warn(id, `Binary "${binary}" found, but --version exited with code ${res.status}`);
+    }
+    if (res.error || res.status == null) return warn(id, `Could not verify "${binary}" with --version`);
     const text = (res.stdout || res.stderr || '').trim();
-    const line = text.split(/\r?\n/).find((l: string) => l.trim()) ?? '';
-    return line.slice(0, 80) || null;
+    const version = text.split(/\r?\n/)[0].slice(0, 80);
+    return pass(id, `Binary available${version ? `: ${version}` : ''}`);
   } catch {
-    return null;
+    return warn(id, `Could not verify "${binary}" with --version`);
   }
 }
 
@@ -90,12 +94,11 @@ export function checkRuntime({
   const overrideNote = binaryEnvVar && envMap[binaryEnvVar]
     ? ` (overridden via ${binaryEnvVar}=${envMap[binaryEnvVar]})`
     : '';
-  checks.push(pass('runtime.binary', `Binary: ${binary}${overrideNote}`));
+  checks.push(pass('runtime.binary', `Configured binary: ${binary}${overrideNote}`));
 
   const available = isAdapterAvailable(adapter, { env: envMap, spawnSync: spawnSyncImpl });
   if (available) {
-    const version = captureVersion(binary, { spawnSync: spawnSyncImpl });
-    checks.push(pass('runtime.available', `Binary available${version ? `: ${version}` : ''}`));
+    checks.push(checkBinaryVersion(binary, { spawnSync: spawnSyncImpl }));
   } else if (adapterName === 'custom') {
     checks.push(warn('runtime.available', `Custom adapter binary "${binary}" not found on PATH — ensure it is installed`));
   } else {

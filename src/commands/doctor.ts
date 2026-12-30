@@ -128,6 +128,8 @@ function checkSources({ cwd }: { cwd: string }): DoctorCheck[] {
 }
 
 function formatCheckLine(check: DoctorCheck): string {
+  // Only runtime.available reports whether the configured binary was found.
+  if (check.id === 'runtime.binary') return `     ${check.message}`;
   const icon = STATUS[check.status] ?? '  ';
   return `  ${icon} ${check.message}`;
 }
