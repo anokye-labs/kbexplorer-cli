@@ -51,6 +51,14 @@ describe('mergeAccessLabels — most-restrictive (never broaden)', () => {
     assert.equal(mergeAccessLabels([]), undefined);
   });
 
+  it('ranks built-in names without regard to case', () => {
+    const merge = (...names) => mergeAccessLabels(names.map((classification) => ({ classification }))).classification;
+    assert.equal(merge('PUBLIC', 'restricted'), 'restricted');
+    assert.equal(merge('public', 'PUBLIC'), 'public');
+    const visible = mergeAccessLabels([{ visibility: 'PUBLIC' }, { visibility: 'private' }]);
+    assert.equal(visible.visibility, 'private');
+  });
+
   it('picks the highest classification rank', () => {
     const merged = mergeAccessLabels([
       { classification: 'public' },

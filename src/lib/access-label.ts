@@ -30,19 +30,20 @@ export const ACCESS_TOP_VISIBILITY = 'private' as const;
 const hasOwn = <T extends object>(value: T, key: PropertyKey): key is keyof T =>
   Object.prototype.hasOwnProperty.call(value, key);
 
+// Core compares tokens without regard to case, so rank them the same way.
+const foldToken = (token = ''): string => token.trim().toLowerCase();
+
+const rankOf = <T extends Record<string, number>>(ranks: T, token: string | null | undefined, top: keyof T): number => {
+  if (token == null) return 0;
+  const known = foldToken(token);
+  return hasOwn(ranks, known) ? ranks[known] : ranks[top];
+};
+
 const classificationRank = (token: AccessClassification | null | undefined): number =>
-  token == null
-    ? 0
-    : hasOwn(CLASSIFICATION_RANK, token)
-      ? CLASSIFICATION_RANK[token]
-      : CLASSIFICATION_RANK[ACCESS_TOP_CLASSIFICATION];
+  rankOf(CLASSIFICATION_RANK, token, ACCESS_TOP_CLASSIFICATION);
 
 const visibilityRank = (token: AccessVisibility | null | undefined): number =>
-  token == null
-    ? 0
-    : hasOwn(VISIBILITY_RANK, token)
-      ? VISIBILITY_RANK[token]
-      : VISIBILITY_RANK[ACCESS_TOP_VISIBILITY];
+  rankOf(VISIBILITY_RANK, token, ACCESS_TOP_VISIBILITY);
 
 /** Read a label; a bare string is a classification, as in frontmatter. */
 export const normalizeAccessLabel = (raw: unknown): KBAccessLabel | undefined => coerceAccessLabel(raw);
@@ -72,7 +73,7 @@ export function mergeAccessLabels(labels: unknown): KBAccessLabel | undefined {
       bestClassRank = rank;
       bestClass = label.classification;
       classTie = false;
-    } else if (rank === bestClassRank && label.classification !== bestClass) {
+    } else if (rank === bestClassRank && foldToken(label.classification) !== foldToken(bestClass)) {
       classTie = true;
     }
   }
@@ -92,7 +93,7 @@ export function mergeAccessLabels(labels: unknown): KBAccessLabel | undefined {
       bestVisibilityRank = rank;
       bestVisibility = label.visibility;
       visibilityTie = false;
-    } else if (rank === bestVisibilityRank && label.visibility !== bestVisibility) {
+    } else if (rank === bestVisibilityRank && foldToken(label.visibility) !== foldToken(bestVisibility)) {
       visibilityTie = true;
     }
   }
