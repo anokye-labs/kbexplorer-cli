@@ -55,6 +55,24 @@ describe('buildDeriveRuntimeOptions', () => {
 });
 
 describe('deriveSource (end-to-end, injected extractor)', () => {
+  it('continues reporting collision warnings through the CLI path', async (t) => {
+    await withTempDir(async (dir) => {
+      const src = join(dir, 'collision.md');
+      writeFileSync(src, '# People\n');
+      const warn = t.mock.method(console, 'warn', () => {});
+      const { run } = fakeExtractor({
+        entities: [
+          { type: 'person', id: 'shared', name: 'Ana' },
+          { type: 'person', id: 'shared', name: 'Ben' },
+        ],
+        relationships: [],
+      });
+      await deriveSource(src, { outDir: join(dir, 'out'), cwd: dir, runExtraction: run });
+      assert.equal(warn.mock.calls.length, 1);
+      assert.match(warn.mock.calls[0].arguments[0], /Ana.*Ben/);
+    });
+  });
+
   it('creates a valid JSON-LD artifact from a .docx without a live LLM', async () => {
     await withTempDir(async (dir) => {
       const src = join(dir, 'org.docx');

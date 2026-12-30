@@ -135,10 +135,12 @@ export function resolveRelation(role: unknown): { relation: KnownRelation; relat
     return { relation: FALLBACK_RELATION };
   }
   const norm = String(role).trim().toLowerCase();
-  const { relation } = mapRelation(norm);
-  const inTaxonomy =
-    isKnownRelation(norm) || Object.prototype.hasOwnProperty.call(RELATION_SYNONYMS, norm);
-  return inTaxonomy ? { relation } : { relation, relationRaw: String(role).trim() };
+  // Labels may use underscores or spaces where the taxonomy has hyphens.
+  const known = [norm, norm.replace(/[\s_]+/g, '-')].find(
+    (label) => isKnownRelation(label) || Object.hasOwn(RELATION_SYNONYMS, label),
+  );
+  const { relation } = known === undefined ? { relation: FALLBACK_RELATION } : mapRelation(known);
+  return known !== undefined ? { relation } : { relation, relationRaw: String(role).trim() };
 }
 
 /**
@@ -223,8 +225,17 @@ function deriveRelated(nodes: readonly ResolutionNode[], edges: readonly KBEdge[
 
 /** Deterministic key identifying an edge by endpoints + relation. */
 function edgeKey(edge: Pick<KBEdge, 'from' | 'to'> & Partial<Pick<KBEdge, 'relation' | 'type'>>): string {
-  const relation = edge.relation ?? mapRelation(edge.type).relation ?? FALLBACK_RELATION;
+  const relation = edge.relation ?? resolveRelation(edge.type).relation;
   return buildEdgeId(edge.from, relation, edge.to);
+}
+
+/** Add the canonical relation to a retained raw edge without mutating input. */
+function withResolvedRelation(edge: KBEdge): KBEdge {
+  if (edge.relation != null) return { ...edge };
+  const relation = resolveRelation(edge.type).relation;
+  return relation !== mapRelation(edge.type).relation
+    ? { ...edge, relation }
+    : { ...edge };
 }
 
 /** Final, stable edge comparator (mirrors the composite-ingest union order). */
@@ -264,7 +275,8 @@ export function mintReferenceEdges<TGraph extends ReferenceGraph>(
 
   // Pre-existing edges anchor dedupe: a minted edge that would collide with an
   // edge already in the graph is suppressed (keeps re-runs idempotent).
-  const existingKeys = new Set(existingEdges.map(edgeKey));
+  const normalizedExistingEdges = existingEdges.map(withResolvedRelation);
+  const existingKeys = new Set(normalizedExistingEdges.map(edgeKey));
 
   // Source-node iteration is sorted so the chosen provenance on a collapsed edge
   // is independent of input node order.
@@ -358,7 +370,7 @@ export function mintReferenceEdges<TGraph extends ReferenceGraph>(
   }
 
   const minted = [...mintedByKey.values()].sort(edgeComparator);
-  const allEdges = [...existingEdges, ...minted].sort(edgeComparator);
+  const allEdges = [...normalizedExistingEdges, ...minted].sort(edgeComparator);
 
   return {
     graph: { ...graph, edges: allEdges, related: deriveRelated(nodes, allEdges) },

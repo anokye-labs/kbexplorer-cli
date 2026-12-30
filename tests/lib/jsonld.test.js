@@ -185,3 +185,173 @@ describe('reversibility (toKBNode / sourceRefOf)', () => {
     assert.ok(anchor.length > 0);
   });
 });
+
+describe('normalizeExtraction: entities that share an id (#345)', () => {
+  const merge = (entities) => {
+    const warnings = [];
+    const { nodes } = normalizeExtraction(
+      { entities },
+      { sourceRef: 'team.md', warn: (message) => warnings.push(message) },
+    );
+    return { nodes, warnings };
+  };
+
+  it('warns once, naming every entity that was merged', () => {
+    const { nodes, warnings } = merge(
+      ['Ana', 'Ben', 'Cy'].map((name) => ({ id: 'x', type: 'person', name })),
+    );
+    assert.equal(nodes.length, 1);
+    assert.equal(warnings.length, 1);
+    for (const part of ['team.md', '"Ana", "Ben", "Cy"', 'kg://person/x']) assert.ok(warnings[0].includes(part), part);
+  });
+
+  it('never loses a name with no Latin letters silently', () => {
+    const { nodes, warnings } = merge(
+      ['山田太郎', '佐藤花子', 'Иван'].map((name) => ({ type: 'person', name })),
+    );
+    assert.ok(nodes.length === 3 || warnings.length === 1);
+  });
+
+  it('preserves Indic marks when they distinguish names', () => {
+    const { warnings } = merge([
+      { id: 'indic', type: 'person', name: 'राम' },
+      { id: 'indic', type: 'person', name: 'रमा' },
+    ]);
+    assert.equal(warnings.length, 1);
+    assert.ok(warnings[0].includes('"राम", "रमा"'));
+  });
+
+  it('distinguishes symbol-only names', () => {
+    const { warnings } = merge([
+      { id: 'symbols', type: 'project', name: '🚀' },
+      { id: 'symbols', type: 'project', name: '🔥' },
+    ]);
+    assert.equal(warnings.length, 1);
+    assert.ok(warnings[0].includes('"🚀", "🔥"'));
+  });
+
+  it('preserves combining marks outside Latin letters', () => {
+    const { warnings } = merge([
+      { id: 'cyrillic', type: 'person', name: 'Йов' },
+      { id: 'cyrillic', type: 'person', name: 'Иов' },
+    ]);
+    assert.equal(warnings.length, 1);
+    assert.ok(warnings[0].includes('"Йов", "Иов"'));
+  });
+
+  it('tracks unnamed entities by their raw identities', () => {
+    const { nodes, warnings } = merge([
+      { type: 'person', id: '山田' },
+      { type: 'person', id: '佐藤' },
+    ]);
+    if (nodes.length === 1) {
+      assert.equal(warnings.length, 1);
+      assert.ok(warnings[0].includes('"山田", "佐藤"'));
+    } else {
+      assert.equal(nodes.length, 2);
+      assert.equal(warnings.length, 0);
+    }
+  });
+
+  it('warns when same-named entities have distinct colliding explicit ids', () => {
+    for (const entities of [
+      [{ type: 'person', id: '山田', name: 'Alex' }, { type: 'person', id: '佐藤', name: 'Alex' }],
+      [{ type: 'person', id: '山田', name: 'Alex' }, { type: 'person', id: '佐藤', name: 'Alex' },
+        { type: 'person', id: '田中', name: 'Jordan' }],
+    ]) {
+      const { nodes, warnings } = merge(entities);
+      if (nodes.length < entities.length) {
+        assert.equal(warnings.length, 1);
+        for (const id of ['山田', '佐藤']) assert.ok(warnings[0].includes(`"${id}"`));
+      } else {
+        assert.deepEqual(warnings, []);
+      }
+    }
+  });
+
+  it('does not warn for equivalent explicit ids on same-named records', () => {
+    const { nodes, warnings } = merge([
+      { type: 'person', id: 'Alex-Smith', name: 'Alex Smith' },
+      { type: 'person', id: 'alex smith', name: 'Alex Smith' },
+      { type: 'person', id: 'Alex-Smith', name: 'Alex Smith' },
+    ]);
+    assert.equal(nodes.length, 1);
+    assert.deepEqual(warnings, []);
+  });
+
+  it('warns once for mixed named and unnamed entities with colliding identities', () => {
+    const { nodes, warnings } = merge([
+      { type: 'person', id: '山田', name: '山田太郎' },
+      { type: 'person', id: '佐藤' },
+    ]);
+    if (nodes.length === 1) {
+      assert.equal(warnings.length, 1);
+      assert.ok(warnings[0].includes('"山田太郎", "佐藤"'));
+    } else {
+      assert.equal(nodes.length, 2);
+      assert.equal(warnings.length, 0);
+    }
+  });
+
+  it('stays quiet for a named and unnamed entity with the same explicit id', () => {
+    const { warnings } = merge([
+      { type: 'person', id: 'shared', name: 'Ana' },
+      { type: 'person', id: 'shared' },
+    ]);
+    assert.deepEqual(warnings, []);
+  });
+
+  it('stays quiet when a named identity and an unnamed id are the same', () => {
+    for (const entities of [
+      [{ type: 'person', name: 'Ada' }, { type: 'person', id: 'Ada' }],
+      [{ type: 'person', id: 'Ada' }, { type: 'person', label: 'Ada' }],
+    ]) {
+      const { nodes, warnings } = merge(entities);
+      assert.equal(nodes.length, 1);
+      assert.deepEqual(warnings, []);
+    }
+  });
+
+  it('folds case, accents, and punctuation when comparing unnamed identity keys', () => {
+    for (const pair of [
+      [{ type: 'person', name: 'Ada' }, { type: 'person', id: 'ada' }],
+      [{ type: 'person', id: 'Ada' }, { type: 'person', id: 'ada' }],
+      [{ type: 'person', name: 'José Smith' }, { type: 'person', id: 'jose-smith' }],
+    ]) {
+      for (const entities of [pair, [...pair].reverse()]) {
+        const { nodes, warnings } = merge(entities);
+        assert.equal(nodes.length, 1);
+        assert.deepEqual(warnings, []);
+      }
+    }
+  });
+
+  it('falls back from an empty name to a nonblank label', () => {
+    const { warnings } = merge([
+      { id: 'label-fallback', type: 'person', name: '', label: 'Ana' },
+      { id: 'label-fallback', type: 'person', name: '', label: 'Ben' },
+    ]);
+    assert.equal(warnings.length, 1);
+    assert.ok(warnings[0].includes('"Ana", "Ben"'));
+  });
+
+  it('stays quiet when the entities are the same', () => {
+    const { warnings } = merge([
+      { type: 'team', name: 'Platform Team' },
+      { type: 'team', name: 'platform-team' },
+      { type: 'person', name: 'José' },
+      { type: 'person', name: 'Jose' },
+      { type: 'person', id: 'jane', name: 'Jane Doe' },
+      { type: 'person', id: 'jane' },
+      { type: 'project', name: 'Platform Team' },
+    ]);
+    assert.deepEqual(warnings, []);
+  });
+
+  it('carries a label written as a string', () => {
+    const { nodes } = merge([
+      { type: 'a', name: 'x', access: 'confidential' },
+    ]);
+    assert.deepEqual(nodes.map((n) => n.access.classification), ['confidential']);
+  });
+});

@@ -6,6 +6,8 @@ import {
   CONFLATE_GENERATOR,
 } from '../../src/lib/conflation.ts';
 import { canonicalStringify } from '../../src/lib/jsonld.ts';
+import { isExcludedByDefault } from '../../src/lib/access-label.ts';
+import { mapRelation } from '@anokye-labs/kbexplorer-core';
 
 function node(id, extra = {}) {
   return {
@@ -137,6 +139,37 @@ describe('conflateReferents — differentiated-from negative constraint', () => 
 });
 
 describe('conflateReferents — edges repoint onto the representative', () => {
+  it('normalizes explicit edge labels before skipping endpoint inheritance', () => {
+    for (const access of ['restricted', { classification: 'restricted' }]) {
+      const input = {
+        nodes: [node('a'), node('b')],
+        edges: [{ from: 'a', to: 'b', type: 'references', access }],
+      };
+      const { graph } = conflateReferents(input);
+      assert.equal(isExcludedByDefault(graph.edges[0].access), true);
+      assert.equal(typeof graph.edges[0].access, 'object');
+      assert.deepEqual(input.edges[0].access, access);
+      assert.deepEqual(conflateReferents(graph).graph, graph);
+    }
+  });
+
+  it('dedupes separator-normalized fallback types with canonical relations', () => {
+    const input = {
+      nodes: [node('a'), node('b')],
+      edges: [
+        { from: 'a', to: 'b', type: 'derived_from', sourceRefs: [ref('one')] },
+        { from: 'a', to: 'b', type: 'references', relation: 'derived', sourceRefs: [ref('two')] },
+      ],
+    };
+    const inputSnapshot = canonicalStringify(input);
+    const { graph, stats } = conflateReferents(input);
+    assert.equal(graph.edges.length, 1);
+    assert.equal(stats.edgesDeduped, 1);
+    assert.equal(graph.edges[0].relation ?? mapRelation(graph.edges[0].type).relation, 'derived');
+    assert.deepEqual(graph.edges[0].sourceRefs, [ref('one'), ref('two')]);
+    assert.equal(canonicalStringify(input), inputSnapshot);
+  });
+
   it('repoints edges from merged-away members, drops intra-referent self-loops, dedupes', () => {
     const a = node('a', { identity: 'kg://t/a', identityClaims: [claim('same-as', 'kg://t/b')] });
     const b = node('b', { identity: 'kg://t/b' });

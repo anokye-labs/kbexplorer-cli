@@ -2,7 +2,6 @@ import {
   coerceAccessLabel,
   DEFAULT_ACCESS_EXCLUSION,
   isExcludedByDefault,
-  normalizeAccessLabel as coreNormalizeAccessLabel,
   resolveAccessExclusion,
   type AccessClassification,
   type AccessVisibility,
@@ -31,22 +30,23 @@ export const ACCESS_TOP_VISIBILITY = 'private' as const;
 const hasOwn = <T extends object>(value: T, key: PropertyKey): key is keyof T =>
   Object.prototype.hasOwnProperty.call(value, key);
 
+// Core compares tokens without regard to case, so rank them the same way.
+const foldToken = (token = ''): string => token.trim().toLowerCase();
+
+const rankOf = <T extends Record<string, number>>(ranks: T, token: string | null | undefined, top: keyof T): number => {
+  if (token == null) return 0;
+  const known = foldToken(token);
+  return hasOwn(ranks, known) ? ranks[known] : ranks[top];
+};
+
 const classificationRank = (token: AccessClassification | null | undefined): number =>
-  token == null
-    ? 0
-    : hasOwn(CLASSIFICATION_RANK, token)
-      ? CLASSIFICATION_RANK[token]
-      : CLASSIFICATION_RANK[ACCESS_TOP_CLASSIFICATION];
+  rankOf(CLASSIFICATION_RANK, token, ACCESS_TOP_CLASSIFICATION);
 
 const visibilityRank = (token: AccessVisibility | null | undefined): number =>
-  token == null
-    ? 0
-    : hasOwn(VISIBILITY_RANK, token)
-      ? VISIBILITY_RANK[token]
-      : VISIBILITY_RANK[ACCESS_TOP_VISIBILITY];
+  rankOf(VISIBILITY_RANK, token, ACCESS_TOP_VISIBILITY);
 
-export const normalizeAccessLabel = (raw: unknown): KBAccessLabel | undefined =>
-  coreNormalizeAccessLabel(raw);
+/** Read a label; a bare string is a classification, as in frontmatter. */
+export const normalizeAccessLabel = (raw: unknown): KBAccessLabel | undefined => coerceAccessLabel(raw);
 
 export const inheritAccess = (
   own: unknown,
@@ -73,8 +73,12 @@ export function mergeAccessLabels(labels: unknown): KBAccessLabel | undefined {
       bestClassRank = rank;
       bestClass = label.classification;
       classTie = false;
-    } else if (rank === bestClassRank && label.classification !== bestClass) {
-      classTie = true;
+    } else if (rank === bestClassRank) {
+      if (foldToken(label.classification) !== foldToken(bestClass)) {
+        classTie = true;
+      } else if (bestClass !== undefined && label.classification > bestClass) {
+        bestClass = label.classification;
+      }
     }
   }
 
@@ -93,8 +97,12 @@ export function mergeAccessLabels(labels: unknown): KBAccessLabel | undefined {
       bestVisibilityRank = rank;
       bestVisibility = label.visibility;
       visibilityTie = false;
-    } else if (rank === bestVisibilityRank && label.visibility !== bestVisibility) {
-      visibilityTie = true;
+    } else if (rank === bestVisibilityRank) {
+      if (foldToken(label.visibility) !== foldToken(bestVisibility)) {
+        visibilityTie = true;
+      } else if (bestVisibility !== undefined && label.visibility > bestVisibility) {
+        bestVisibility = label.visibility;
+      }
     }
   }
 

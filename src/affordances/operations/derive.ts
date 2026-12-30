@@ -49,6 +49,7 @@ type BuiltArtifact = {
   artifact: ReturnType<typeof buildArtifact>;
   bytes: string;
   validation: ReturnType<typeof validateArtifact>;
+  warnings: string[];
 };
 
 interface DerivedKbBlock {
@@ -81,6 +82,7 @@ interface DeriveResult {
   validation?: ReturnType<typeof validateArtifact>;
   nodeCount?: number;
   edgeCount?: number;
+  warnings: string[];
 }
 
 interface DeriveInput extends Record<string, unknown> {
@@ -129,6 +131,7 @@ function buildAndStringify(
   intermediate: ExtractionIntermediate,
   context: string,
 ): BuiltArtifact {
+  const warnings: string[] = [];
   const artifact = buildArtifact({
     source: {
       path: document.path,
@@ -139,8 +142,9 @@ function buildAndStringify(
     },
     intermediate,
     context,
+    warn: (message) => warnings.push(message),
   });
-  return { artifact, bytes: canonicalStringify(artifact), validation: validateArtifact(artifact) };
+  return { artifact, bytes: canonicalStringify(artifact), validation: validateArtifact(artifact), warnings };
 }
 
 /**
@@ -187,6 +191,7 @@ async function deriveOne(sourcePath: string, options: DeriveOneOptions): Promise
     validation: built?.validation,
     nodeCount: built?.artifact ? kbBlock(built.artifact as unknown as Record<string, unknown>)?.nodes?.length : undefined,
     edgeCount: built?.artifact ? kbBlock(built.artifact as unknown as Record<string, unknown>)?.edges?.length : undefined,
+    warnings: built?.warnings ?? [],
   });
 
   // ── Drift mode: never extract, never write. ──

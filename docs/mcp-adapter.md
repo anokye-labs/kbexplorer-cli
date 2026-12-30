@@ -30,6 +30,8 @@ affordance registry as MCP tools named `kbx_<affordance>`. It is a **thin
 transport binding**: every `tools/call` routes through the shared
 `executeAffordance`, so input validation, the job layer, and the consent gate
 (PE3-F3) are inherited unchanged — the adapter re-implements none of them.
+Each `kbx_derive` source result includes a `warnings` array for detected entity
+identity collisions. Warnings are not embedded in the committed artifact.
 
 ```
 src/mcp/

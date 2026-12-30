@@ -8,6 +8,7 @@ import {
   EDGE_MINT_GENERATOR,
 } from '../../src/lib/edge-mint.ts';
 import { canonicalStringify } from '../../src/lib/jsonld.ts';
+import { mapRelation } from '@anokye-labs/kbexplorer-core';
 
 /** Minimal valid KBNode with optional provenance/link substrate. */
 function node(id, extra = {}) {
@@ -103,6 +104,9 @@ describe('mintReferenceEdges — relation mapping', () => {
     assert.deepEqual(resolveRelation(''), { relation: 'structural' });
     assert.deepEqual(resolveRelation(undefined), { relation: 'structural' });
     assert.deepEqual(resolveRelation('Mentions'), { relation: 'structural', relationRaw: 'Mentions' });
+    assert.deepEqual(resolveRelation('Reports_To'), { relation: 'reports-to' });
+    assert.deepEqual(resolveRelation('reports to'), { relation: 'reports-to' });
+    assert.deepEqual(resolveRelation('constructor'), { relation: 'structural', relationRaw: 'constructor' });
   });
 });
 
@@ -161,6 +165,55 @@ describe('mintReferenceEdges — resolution edge cases', () => {
 });
 
 describe('mintReferenceEdges — dedupe + provenance merge', () => {
+  it('preserves pre-existing relationRaw metadata while adding only the canonical relation', () => {
+    const a = node('a');
+    const b = node('b');
+    const absent = { from: 'a', to: 'b', type: 'Mentions', source: 'frontmatter' };
+    const populated = {
+      from: 'a',
+      to: 'b',
+      type: 'Mentions',
+      relationRaw: 'authored-label',
+      source: 'frontmatter',
+    };
+    const inputSnapshot = canonicalStringify({ nodes: [a, b], edges: [absent, populated] });
+    const { graph } = mintReferenceEdges({ nodes: [a, b], edges: [absent, populated] });
+
+    assert.equal(graph.edges.length, 2);
+    assert.equal(graph.edges.find((edge) => edge.relationRaw === 'authored-label')?.relationRaw, 'authored-label');
+    for (const edge of graph.edges) {
+      assert.ok(!('relation' in edge));
+      if (edge.relationRaw === 'authored-label') assert.equal(edge.relationRaw, 'authored-label');
+      else assert.ok(!('relationRaw' in edge));
+    }
+    assert.equal(canonicalStringify({ nodes: [a, b], edges: [absent, populated] }), inputSnapshot);
+  });
+
+  it('retains a canonical derived relation when suppressing a derived_from duplicate', () => {
+    const a = node('a', { linkedRefs: [ref('b', { role: 'derived' })] });
+    const b = node('b');
+    const pre = { from: 'a', to: 'b', type: 'derived_from', source: 'frontmatter' };
+    const { graph, minted, stats } = mintReferenceEdges({ nodes: [a, b], edges: [pre] });
+
+    assert.equal(minted.length, 0);
+    assert.equal(stats.deduped, 1);
+    assert.equal(graph.edges.length, 1);
+    assert.equal(graph.edges[0].relation ?? mapRelation(graph.edges[0].type).relation, 'derived');
+    assert.ok(!('relation' in pre));
+  });
+
+  it('suppresses a linked reference matching a separator-normalized existing type', () => {
+    const a = node('a', { linkedRefs: [ref('b', { role: 'derived_from' })] });
+    const b = node('b');
+    const pre = { from: 'a', to: 'b', type: 'derived_from', source: 'frontmatter' };
+    const { graph, minted, stats } = mintReferenceEdges({ nodes: [a, b], edges: [pre] });
+    assert.equal(minted.length, 0);
+    assert.equal(stats.deduped, 1);
+    assert.equal(graph.edges.length, 1);
+    assert.equal(graph.edges[0].relation ?? mapRelation(graph.edges[0].type).relation, 'derived');
+    assert.ok(!('relation' in pre));
+  });
+
   it('collapses two linkedRefs to the same target/relation into one edge, merging provenance', () => {
     const a = node('a', {
       sourceId: 'docs',

@@ -70,14 +70,11 @@ import {
   type SourceRef,
 } from '@anokye-labs/kbexplorer-core';
 import { canonicalStringify } from './jsonld.ts';
-import { buildResolutionIndex, resolveLinkedRef } from './edge-mint.ts';
+import { buildResolutionIndex, resolveLinkedRef, resolveRelation } from './edge-mint.ts';
 import { mergeAccessLabels, normalizeAccessLabel } from './access-label.ts';
 
 /** Versioned id of the deriving process, recorded on every conflated node. */
 export const CONFLATE_GENERATOR = 'conflate@1';
-
-/** Canonical fallback relation when an edge carries no usable relation. */
-const FALLBACK_RELATION = 'structural';
 
 type AttributeSnapshot = Record<string, unknown>;
 
@@ -234,8 +231,17 @@ export function pickRepresentative(members: readonly ConflationNode[]): Conflati
 
 /** Deterministic key identifying an edge by endpoints + relation. */
 function edgeKey(edge: KBEdge): string {
-  const relation = edge.relation ?? mapRelation(edge.type).relation ?? FALLBACK_RELATION;
+  const relation = edge.relation ?? resolveRelation(edge.type).relation;
   return buildEdgeId(edge.from, relation, edge.to);
+}
+
+/** Add the canonical relation to a retained raw edge without mutating input. */
+function withResolvedRelation(edge: KBEdge): KBEdge {
+  if (edge.relation != null) return { ...edge };
+  const relation = resolveRelation(edge.type).relation;
+  return relation !== mapRelation(edge.type).relation
+    ? { ...edge, relation }
+    : { ...edge };
 }
 
 /** Final, stable edge comparator (mirrors the union-graph order). */
@@ -420,7 +426,7 @@ export function conflateReferents(graph: ConflationGraph, opts: ConflationOption
       edgesDropped++;
       continue;
     }
-    const repointed = { ...edge, from, to };
+    const repointed = withResolvedRelation({ ...edge, from, to });
     const key = edgeKey(repointed);
     const existing = edgeByKey.get(key);
     if (!existing) {
@@ -448,7 +454,7 @@ export function conflateReferents(graph: ConflationGraph, opts: ConflationOption
     }
     // Collapsing two edges into one must never broaden access: merge labels
     // most-restrictively.
-    if (repointed.access || existing.access) {
+    if (repointed.access != null || existing.access != null) {
       const mergedEdgeAccess = mergeAccessLabels([existing.access, repointed.access]);
       if (mergedEdgeAccess) existing.access = mergedEdgeAccess;
       else delete existing.access;
@@ -461,7 +467,11 @@ export function conflateReferents(graph: ConflationGraph, opts: ConflationOption
   // most-restrictive label of its (post-conflation) endpoints. Never broadens.
   const accessByNodeId = new Map<string, KBAccessLabel | undefined>(outNodes.map((n) => [n.id, n.access]));
   for (const edge of outEdges) {
-    if (normalizeAccessLabel(edge.access)) continue;
+    const own = normalizeAccessLabel(edge.access);
+    if (own) {
+      edge.access = own;
+      continue;
+    }
     const derived = mergeAccessLabels([accessByNodeId.get(edge.from), accessByNodeId.get(edge.to)]);
     if (derived) edge.access = derived;
     else delete edge.access;

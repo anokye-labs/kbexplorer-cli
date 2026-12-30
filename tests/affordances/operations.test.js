@@ -259,6 +259,38 @@ describe('operation: derive', () => {
     });
   }
 
+  it('returns collision warnings to the MCP caller without changing the artifact', async () => {
+    const { buildMcpTools } = await import('../../src/mcp/tools.ts');
+    writeFileSync(resolve(fx.dir, 'collisions.md'), '# People\n');
+    const contextFactory = () => createAffordanceContext({
+      cwd: fx.dir,
+      seams: {
+        consentPolicy: 'allow',
+        runExtraction: async () => ({
+          entities: [
+            { type: 'person', id: 'shared', name: 'Ana' },
+            { type: 'person', id: 'shared', name: 'Ben' },
+          ],
+          relationships: [],
+        }),
+      },
+    });
+    const tool = buildMcpTools({ contextFactory }).find((entry) => entry.name === 'kbx_derive');
+    const first = await tool.handler({ sources: ['collisions.md'] });
+    const result = JSON.parse(first.content[0].text);
+    assert.equal(result.results[0].warnings.length, 1);
+    assert.match(result.results[0].warnings[0], /Ana.*Ben/);
+    const outPath = resolve(fx.dir, 'content/derived/collisions.jsonld');
+    const bytes = readFileSync(outPath, 'utf8');
+    assert.equal('warnings' in JSON.parse(bytes).kbx, false);
+
+    const second = await tool.handler({ sources: ['collisions.md'], check: true });
+    const check = JSON.parse(second.content[0].text);
+    assert.deepEqual(check.results[0].warnings, result.results[0].warnings);
+    assert.equal(check.drift, false);
+    assert.equal(readFileSync(outPath, 'utf8'), bytes);
+  });
+
   it('extracts and writes a canonical artifact, then reuses it idempotently', async () => {
     const src = resolve(fx.dir, 'org.md');
     writeFileSync(src, '# Org\n\nAda is on Core.\n');
@@ -269,6 +301,7 @@ describe('operation: derive', () => {
       deriveCtx()
     );
     assert.equal(r1.results[0].status, 'created');
+    assert.deepEqual(r1.results[0].warnings, []);
     const outPath = resolve(fx.dir, 'content/derived/org.jsonld');
     assert.ok(existsSync(outPath));
     const bytes1 = readFileSync(outPath, 'utf-8');
