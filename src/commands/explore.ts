@@ -121,7 +121,7 @@ function parseExploreArgs(args: string[] = []): ExploreArgs {
       out.command = arg;
       continue;
     }
-    if (!out.source) {
+    if (!out.command && !out.source) {
       out.source = arg;
       continue;
     }
@@ -266,7 +266,7 @@ function discoverSourceInput(cwd: string, sourceArg: string | null): SourceInput
   if (!sourceArg) return { mode: 'cwd', cwd };
   const resolved = resolve(cwd, sourceArg);
   if (!existsSync(resolved)) {
-    return { mode: 'cwd', cwd };
+    throw new Error(`Source not found: ${sourceArg}`);
   }
   const stats = statSync(resolved);
   if (stats.isDirectory()) {
@@ -367,7 +367,7 @@ async function executeCommand(
   }
 
   if (command === 'show') {
-    const node = engine.getNode(graph, targetId) ?? engine.getNode(graph, currentNodeId);
+    const node = engine.getNode(graph, targetId);
     if (!node) {
       throw new Error(`Unknown node: ${targetId}`);
     }
@@ -416,7 +416,7 @@ async function executeCommand(
   }
 
   if (command === 'pack') {
-    const node = engine.getNode(graph, targetId) ?? engine.getNode(graph, currentNodeId);
+    const node = engine.getNode(graph, targetId);
     if (!node) {
       throw new Error(`Unknown node: ${targetId}`);
     }
