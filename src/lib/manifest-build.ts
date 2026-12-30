@@ -27,7 +27,7 @@
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { buildManifest } from '@anokye-labs/kbexplorer-engine';
-import { FileSystemSource, GitHubApiSource, type RepoManifest } from '@anokye-labs/kbexplorer-engine/sources';
+import { fetchFile, FileSystemSource, GitHubApiError, GitHubApiSource, type RepoManifest } from '@anokye-labs/kbexplorer-engine/sources';
 import { resolveContentDir, readConfig } from './kb-env.ts';
 import { canonicalStringify } from './jsonld.ts';
 
@@ -35,6 +35,7 @@ export type { RepoManifest };
 
 export const manifestBuildDeps = {
   buildManifest,
+  fetchFile,
   FileSystemSource,
   GitHubApiSource,
 };
@@ -73,6 +74,30 @@ export interface BuildRepoManifestOptions {
   augment?: string;
   /** Override the GitHub branch used in remote/hybrid mode (defaults to `main`). */
   branch?: string;
+  /**
+   * Whether anyone can open the repository on GitHub. Only sites with access
+   * rules use it, and a build with GitHub data finds out by itself.
+   */
+  repositoryIsPublic?: boolean;
+}
+
+/**
+ * Read `config.yaml` from GitHub, looking where `readConfig` looks locally.
+ * Only "not found" means there is no config: after any other failure the site's
+ * access rules are unknown, so the build must stop.
+ */
+async function fetchConfigRaw(
+  source: Parameters<typeof fetchFile>[0],
+  env: Record<string, string> | undefined,
+): Promise<string | null> {
+  for (const path of [`${source.path}/config.yaml`, `${source.path}/config.yml`, 'config.yaml']) {
+    try {
+      return (await manifestBuildDeps.fetchFile(source, path, env)).replace(/\r\n/g, '\n');
+    } catch (error) {
+      if (!(error instanceof GitHubApiError) || error.status !== 404) throw error;
+    }
+  }
+  return null;
 }
 
 function githubApiEnv(): Record<string, string> | undefined {
@@ -117,9 +142,8 @@ function githubApiEnv(): Record<string, string> | undefined {
  * alternate API bases; those require the explicit `KBX_GH_TOKEN`. Without a
  * token the request remains unauthenticated (still works for public repos,
  * just rate-limited).
- * `configRaw` is left `undefined` in this mode — a remote caller has no local
- * file to read and the engine's `GitHubApiSource` does not expose raw config
- * text.
+ * `configRaw` is fetched from the repository, because it holds the site's
+ * access rules.
  */
 export async function buildRepoManifest(
   cwd: string,
@@ -130,12 +154,11 @@ export async function buildRepoManifest(
     if (!owner || !repo) {
       throw new Error('repo must be in owner/name form');
     }
-    const source = new manifestBuildDeps.GitHubApiSource(
-      { owner, repo, path: 'content', branch: options.branch ?? 'main' },
-      'full',
-      githubApiEnv(),
-    );
-    return manifestBuildDeps.buildManifest(source, { generatedAt: options.generatedAt });
+    const location = { owner, repo, path: 'content', branch: options.branch ?? 'main' };
+    const env = githubApiEnv();
+    const source = new manifestBuildDeps.GitHubApiSource(location, 'full', env);
+    const configRaw = await fetchConfigRaw(location, env);
+    return manifestBuildDeps.buildManifest(source, { configRaw, generatedAt: options.generatedAt });
   }
 
   const { contentPath } = resolveContentDir(cwd, options.contentOverride);
@@ -160,7 +183,11 @@ export async function buildRepoManifest(
     return manifestBuildDeps.buildManifest(source, { configRaw, generatedAt: options.generatedAt, augmentFrom });
   }
 
-  return manifestBuildDeps.buildManifest(source, { configRaw, generatedAt: options.generatedAt });
+  return manifestBuildDeps.buildManifest(source, {
+    configRaw,
+    generatedAt: options.generatedAt,
+    ...(options.repositoryIsPublic !== undefined ? { repositoryIsPublic: options.repositoryIsPublic } : {}),
+  });
 }
 
 /** A single drifted top-level manifest field (`kbx manifest --check`). */

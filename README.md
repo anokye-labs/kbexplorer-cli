@@ -284,6 +284,29 @@ kbx manifest
 
 The adapter translates GitHub REST v3 requests to the Gitea API — the CLI needs no other changes.
 
+### Access rules
+
+A site can choose what its public build holds, in `config.yaml`:
+
+```yaml
+access:
+  default: github            # follow GitHub's own access
+  rules:                     # the last matching rule wins
+    - what: [docs, releases]
+      who: everyone
+    - what: [issues, pull-requests, commits, branches]
+      who: collaborators     # left out of the build
+    - path: content/internal/**
+      who: collaborators
+```
+
+`who` is `everyone`, `github`, `collaborators` or `nobody`. `kbx manifest` leaves
+out everything that not everyone may read, and says what it left out. The graph
+and search commands leave out collaborator content. Without GitHub data
+(`--augment` or `--repo`), the build can't tell whether the repository is public,
+so only content open to `everyone` is kept. A rule can't hide what GitHub itself
+shows.
+
 ### GitHub Enterprise / EMU
 
 Two options:

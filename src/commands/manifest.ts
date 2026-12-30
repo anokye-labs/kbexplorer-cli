@@ -93,7 +93,15 @@ export default async function manifest(args: string[] = []): Promise<void> {
       process.exit(1);
     }
     const onDisk = JSON.parse(readFileSync(outPath, 'utf-8')) as RepoManifest;
-    const fresh = await buildRepoManifest(cwd, { repo: opts.repo, branch: opts.branch, augment: opts.augment });
+    // A local rebuild has no GitHub data, so take the repository's visibility
+    // from the manifest being checked. Access rules depend on it.
+    const isPrivate = onDisk.repoMetadata?.private;
+    const fresh = await buildRepoManifest(cwd, {
+      repo: opts.repo,
+      branch: opts.branch,
+      augment: opts.augment,
+      ...(typeof isPrivate === 'boolean' ? { repositoryIsPublic: !isPrivate } : {}),
+    });
     const drift = diffManifests(onDisk, fresh);
     if (drift.length > 0) {
       console.error(`\n✗ Manifest drift in ${drift.length} field(s):`);

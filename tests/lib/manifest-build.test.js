@@ -1,6 +1,11 @@
-import { describe, it } from 'node:test';
+import { afterEach, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildRepoManifest, manifestBuildDeps } from '../../src/lib/manifest-build.ts';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { GitHubApiError } from '@anokye-labs/kbexplorer-engine/sources';
+import { buildEngineGraph } from '../../src/lib/engine-graph-builder.ts';
+import { buildRepoManifest, diffManifests, manifestBuildDeps } from '../../src/lib/manifest-build.ts';
 
 const API_ENV_KEYS = ['KBX_GH_API_BASE', 'KBEXPLORER_GH_API_BASE', 'KBX_GH_TOKEN', 'GITHUB_TOKEN', 'GH_TOKEN'];
 
@@ -18,7 +23,47 @@ async function withApiEnv(values, fn) {
   }
 }
 
+const notFound = () => new GitHubApiError(404, 'Not Found');
+
 describe('buildRepoManifest remote wiring', () => {
+  const originalFetchFile = manifestBuildDeps.fetchFile;
+  beforeEach(() => {
+    manifestBuildDeps.fetchFile = async () => {
+      throw notFound();
+    };
+  });
+  afterEach(() => {
+    manifestBuildDeps.fetchFile = originalFetchFile;
+  });
+
+  it('passes the remote config on, because it holds the access rules', async () => {
+    const original = { ...manifestBuildDeps };
+    const asked = [];
+    manifestBuildDeps.GitHubApiSource = class GitHubApiSource {};
+    manifestBuildDeps.buildManifest = async (source, options) => options;
+    try {
+      const build = () => withApiEnv({}, () => buildRepoManifest('/tmp', { repo: 'octo/demo', branch: 'next' }));
+      assert.equal((await build()).configRaw, null);
+
+      manifestBuildDeps.fetchFile = async (source, path) => {
+        asked.push(`${source.branch}:${path}`);
+        if (path !== 'config.yaml') throw notFound();
+        return 'access:\r\n  default: nobody\r\n';
+      };
+      assert.equal((await build()).configRaw, 'access:\n  default: nobody\n');
+      assert.deepStrictEqual(asked, ['next:content/config.yaml', 'next:content/config.yml', 'next:config.yaml']);
+
+      for (const failure of [new GitHubApiError(500, 'down'), new TypeError('fetch failed')]) {
+        manifestBuildDeps.fetchFile = async () => {
+          throw failure;
+        };
+        await assert.rejects(build(), failure);
+      }
+    } finally {
+      Object.assign(manifestBuildDeps, original);
+    }
+  });
+
   it('passes the full preset and token env to GitHubApiSource', async () => {
     // This Node runtime does not expose node:test's mock.module API, so the test
     // uses the thin manifest-build dependency seam exported for this purpose.
@@ -237,4 +282,63 @@ describe('buildRepoManifest remote wiring', () => {
       await assert.rejects(buildRepoManifest('/tmp', { augment: repo }), /augment must be in owner\/name form/);
     }
   });
+});
+
+describe('access rules', () => {
+  const RULES = `title: Demo
+access:
+  rules:
+    - what: docs
+      who: everyone
+    - path: content/internal/**
+      who: collaborators
+`;
+
+  async function withSite(config, fn) {
+    const root = mkdtempSync(join(tmpdir(), 'kbx-rules-'));
+    const write = (path, text) => {
+      mkdirSync(dirname(join(root, path)), { recursive: true });
+      writeFileSync(join(root, path), text);
+    };
+    write('content/config.yaml', config);
+    write('content/open.md', '---\nid: open\ntitle: Open\n---\nPublic.\n');
+    write('content/internal/plan.md', '---\nid: plan\ntitle: Plan\n---\nPHRASE-THAT-MUST-NOT-SHIP\n');
+    write('.github/workflows/ci.yml', 'on: push\n');
+    const warn = console.warn;
+    console.warn = () => {};
+    try {
+      return await fn(root);
+    } finally {
+      console.warn = warn;
+      rmSync(root, { recursive: true, force: true });
+    }
+  }
+
+  it('leaves restricted documents out of a local build and the graph behind search', () =>
+    withSite(RULES, async (root) => {
+      const manifest = await buildRepoManifest(root, { repositoryIsPublic: true });
+      assert.deepStrictEqual(Object.keys(manifest.authoredContent), ['content/open.md']);
+      assert.doesNotMatch(JSON.stringify(manifest), /PHRASE-THAT|internal/);
+
+      const graph = await buildEngineGraph(root);
+      const ids = graph.nodes.map((node) => node.id);
+      assert.ok(ids.includes('open'));
+      assert.ok(!ids.includes('plan'));
+    }));
+
+  it('rebuilds the same manifest for --check when it knows the visibility', () =>
+    withSite(RULES, async (root) => {
+      const onDisk = await buildRepoManifest(root, { repositoryIsPublic: true });
+      assert.deepStrictEqual(diffManifests(onDisk, await buildRepoManifest(root, { repositoryIsPublic: true })), []);
+      assert.deepStrictEqual(
+        diffManifests(onDisk, await buildRepoManifest(root)).map((drift) => drift.field),
+        ['structuralFiles'],
+      );
+    }));
+
+  it('stops on a rule it cannot read', () =>
+    withSite(RULES.replace('collaborators', 'staff'), async (root) => {
+      await assert.rejects(buildRepoManifest(root), /rule 2 "who"/);
+      await assert.rejects(buildEngineGraph(root), /rule 2 "who"/);
+    }));
 });
