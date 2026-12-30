@@ -119,6 +119,28 @@ describe('mergeAccessLabels — most-restrictive (never broaden)', () => {
     const b = mergeAccessLabels([{ labels: ['y', 'x'] }, { classification: 'internal' }]);
     assert.deepEqual(a, b);
   });
+
+  it('selects a deterministic original spelling for case-equivalent tokens', () => {
+    for (const field of ['classification', 'visibility']) {
+      for (const tokens of [['public', 'PUBLIC'], ['PartnerOnly', 'PARTNERONLY']]) {
+        const labels = tokens.map((token) => ({ [field]: token }));
+        const expected = { [field]: tokens[0] };
+        assert.deepEqual(mergeAccessLabels(labels), expected);
+        assert.deepEqual(mergeAccessLabels([...labels].reverse()), expected);
+        assert.deepEqual(mergeAccessLabels([labels[1]]), labels[1]);
+      }
+    }
+  });
+
+  it('retains restrictive ties when case-equivalent spellings are also present', () => {
+    for (const field of ['classification', 'visibility']) {
+      const labels = ['PartnerOnly', 'PARTNERONLY', 'Bespoke'].map((token) => ({ [field]: token }));
+      const expected = { [field]: field === 'classification' ? 'unknown' : 'private' };
+      for (const order of [labels, [...labels].reverse(), [labels[2], labels[0], labels[1]]]) {
+        assert.deepEqual(mergeAccessLabels(order), expected);
+      }
+    }
+  });
 });
 
 describe('inheritAccess', () => {

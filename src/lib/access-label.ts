@@ -73,8 +73,12 @@ export function mergeAccessLabels(labels: unknown): KBAccessLabel | undefined {
       bestClassRank = rank;
       bestClass = label.classification;
       classTie = false;
-    } else if (rank === bestClassRank && foldToken(label.classification) !== foldToken(bestClass)) {
-      classTie = true;
+    } else if (rank === bestClassRank) {
+      if (foldToken(label.classification) !== foldToken(bestClass)) {
+        classTie = true;
+      } else if (bestClass !== undefined && label.classification > bestClass) {
+        bestClass = label.classification;
+      }
     }
   }
 
@@ -93,8 +97,12 @@ export function mergeAccessLabels(labels: unknown): KBAccessLabel | undefined {
       bestVisibilityRank = rank;
       bestVisibility = label.visibility;
       visibilityTie = false;
-    } else if (rank === bestVisibilityRank && foldToken(label.visibility) !== foldToken(bestVisibility)) {
-      visibilityTie = true;
+    } else if (rank === bestVisibilityRank) {
+      if (foldToken(label.visibility) !== foldToken(bestVisibility)) {
+        visibilityTie = true;
+      } else if (bestVisibility !== undefined && label.visibility > bestVisibility) {
+        bestVisibility = label.visibility;
+      }
     }
   }
 
