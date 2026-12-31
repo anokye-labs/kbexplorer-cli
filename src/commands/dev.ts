@@ -19,6 +19,7 @@ import { resolve, dirname } from 'node:path';
 import { getAppRoot, isTemplateRepo } from '../lib/detect-repo.ts';
 import { buildRepoManifest } from '../lib/manifest-build.ts';
 import { parseDevArgs } from '../lib/args.ts';
+import { resolveSpawnPlan } from '../lib/copilot-runtime.ts';
 
 const DEBOUNCE_MS = 200;
 
@@ -71,6 +72,13 @@ export function watchPaths(cwd: string, contentDir = 'content'): string[] {
   ].filter((p): p is string => existsSync(p));
 }
 
+/** Only the Windows npx.cmd shim needs a shell and pre-quoted arguments. */
+export function spawnVite(appRoot: string, args: string[], env: NodeJS.ProcessEnv) {
+  const npx = process.platform === 'win32' ? 'npx.cmd' : 'npx';
+  const plan = resolveSpawnPlan(npx, ['vite', ...args]);
+  return spawn(plan.command, plan.args, { cwd: appRoot, stdio: 'inherit', shell: plan.shell, env });
+}
+
 export default async function dev(args: string[] = []): Promise<void> {
   const cwd = process.cwd();
   const appRoot = getAppRoot(cwd);
@@ -103,16 +111,11 @@ export default async function dev(args: string[] = []): Promise<void> {
   // 2. Start Vite. The template plugin will re-run the same patched script.
   console.log('\n🚀 Starting dev server...\n');
   const envDir = isTemplateRepo(cwd) ? cwd : cwd;
-  const child = spawn('npx', ['vite', '--open', ...viteArgs], {
-    cwd: appRoot,
-    stdio: 'inherit',
-    shell: true,
-    env: {
-      ...process.env,
-      VITE_KB_LOCAL: 'true',
-      VITE_ENV_DIR: envDir,
-      VITE_KB_HOST_ROOT: cwd,
-    },
+  const child = spawnVite(appRoot, ['--open', ...viteArgs], {
+    ...process.env,
+    VITE_KB_LOCAL: 'true',
+    VITE_ENV_DIR: envDir,
+    VITE_KB_HOST_ROOT: cwd,
   });
 
   // 3. Watcher.

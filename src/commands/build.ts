@@ -12,9 +12,8 @@
  */
 
 import { resolve } from 'node:path';
-import { spawn } from 'node:child_process';
 import { getAppRoot, isTemplateRepo } from '../lib/detect-repo.ts';
-import { writeHostManifest } from './dev.ts';
+import { spawnVite, writeHostManifest } from './dev.ts';
 import { parseBuildArgs } from '../lib/args.ts';
 
 /**
@@ -66,15 +65,10 @@ export default async function build(args: string[] = []): Promise<void> {
   console.log('\n🔨 Building...\n');
   const outDir = isTemplateRepo(cwd) ? resolve(cwd, 'dist') : resolve(cwd, 'dist', 'kb');
 
-  const viteArgs = ['vite', 'build', '--outDir', outDir, '--emptyOutDir'];
+  const viteArgs = ['build', '--outDir', outDir, '--emptyOutDir'];
   if (basePath) viteArgs.push('--base', basePath);
 
-  const child = spawn('npx', viteArgs, {
-    cwd: appRoot,
-    stdio: 'inherit',
-    shell: true,
-    env: buildViteEnv(cwd, basePath),
-  });
+  const child = spawnVite(appRoot, viteArgs, buildViteEnv(cwd, basePath));
 
   child.on('exit', async (code) => {
     if (code === 0) {
